@@ -1,0 +1,196 @@
+// The server, running on Cloudflare Workers: eval hooks, chat API, ops API, webhook, pages
+// and a timer (cron) that sends reminders and polls the TMS.
+import { timingSafeEqual } from 'node:crypto';
+import { TmsClient, TmsError } from './tms.ts';
+import { SupabaseStore } from './store.ts';
+import { Agent } from './agent.ts';
+import { metrics } from './metrics.ts';
+import { log, maskPhone } from './mask.ts';
+import type { Conversation, Ndr } from './types.ts';
+
+export interface Env {
+  ASSETS: { fetch(req: Request): Promise<Response> };
+  SUPABASE_URL: string; SUPABASE_SECRET_KEY: string;
+  TMS_BASE_URL: string; TMS_API_KEY?: string;
+  EVAL_HOOKS?: string; OPS_PASSWORD?: string; REMINDER_MINUTES?: string;
+}
+interface Ctx { waitUntil(p: Promise<unknown>): void }
+
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+
+// Built fresh for every request: a Worker must not rely on memory between requests.
+function app(env: Env) {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) throw new HttpError(503, 'Database is not configured');
+  const store = new SupabaseStore(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY);
+  const tmsFor = (apiKey: string) => new TmsClient({ baseUrl: env.TMS_BASE_URL, apiKey, gate: () => store.tmsSlot(apiKey) });
+  const agent = new Agent(store, tmsFor);
+  return { store, tmsFor, agent };
+}
+type App = ReturnType<typeof app>;
+
+async function body(req: Request): Promise<Record<string, any>> {
+  const raw = await req.text();
+  if (raw.length > 20_000) throw new HttpError(413, 'Body too large');
+  try { return raw ? JSON.parse(raw) : {}; } catch { throw new HttpError(400, 'Invalid JSON'); }
+}
+
+const str = (v: unknown, name: string): string => {
+  if (typeof v !== 'string' || !v.trim()) throw new HttpError(400, `${name} is required`);
+  return v.trim();
+};
+const json = (data: unknown, status = 200) => Response.json(data, { status });
+const texts = (messages: string[]) => ({ messages: messages.map((text) => ({ text })) });
+
+// What the browser is allowed to see: no API key, phone masked.
+const view = (c: Conversation) => {
+  const { apiKey, ndr, ...rest } = c;
+  return { ...rest, ndr: { ...ndr, customer: { ...ndr.customer, phone: maskPhone(ndr.customer.phone) } } };
+};
+
+function checkOps(req: Request, env: Env): void {
+  if (!env.OPS_PASSWORD) return;
+  const given = Buffer.from(req.headers.get('authorization') ?? '');
+  const want = Buffer.from('Basic ' + Buffer.from('ops:' + env.OPS_PASSWORD).toString('base64'));
+  if (given.length !== want.length || !timingSafeEqual(given, want)) throw new HttpError(401, 'Login required');
+}
+
+async function startByAwb({ tmsFor, agent }: App, apiKey: string, awb: string) {
+  const ndr = await tmsFor(apiKey).getNdr(awb);
+  if (!ndr) throw new HttpError(404, 'No NDR for that AWB');
+  return agent.start(apiKey, ndr);
+}
+
+// Contacts NDRs on one page of the open list that have no conversation yet.
+// One page per call keeps us inside the TMS rate limit and the Worker's request limit.
+async function contactPage({ store, tmsFor, agent }: App, key: string, page: number, limit: number, maxAgeMs = Infinity) {
+  const { data } = await tmsFor(key).listNdrPage(page);
+  let started = 0;
+  for (const ndr of data) {
+    if (started >= limit) break;
+    if (Date.now() - Date.parse(ndr.attempted_at) > maxAgeMs) continue;
+    if ((await store.findByAwb(key, ndr.awb))?.ndr.ndr_id === ndr.ndr_id) continue;
+    await agent.start(key, ndr);
+    started++;
+  }
+  return started;
+}
+
+const requireKey = (env: Env): string => {
+  if (!env.TMS_API_KEY) throw new HttpError(400, 'Set TMS_API_KEY first');
+  return env.TMS_API_KEY;
+};
+
+async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
+  const url = new URL(req.url);
+  const path = url.pathname;
+  const post = req.method === 'POST';
+  let m: RegExpMatchArray | null;
+
+  if (path === '/health') return json({ ok: true, database: Boolean(env.SUPABASE_SECRET_KEY) });
+
+  // Test hooks used by the graders. Off unless EVAL_HOOKS=1.
+  if (path.startsWith('/api/eval/')) {
+    if (env.EVAL_HOOKS !== '1') throw new HttpError(404, 'Not found');
+    if (post && path === '/api/eval/conversations') {
+      const b = await body(req);
+      const r = await startByAwb(app(env), str(b.tms_api_key, 'tms_api_key'), str(b.awb, 'awb'));
+      return json({ conversation_id: r.conversation.id, ...texts(r.messages) });
+    }
+    if (post && (m = path.match(/^\/api\/eval\/conversations\/([\w-]+)\/messages$/))) {
+      const b = await body(req);
+      return json(texts(await app(env).agent.handle(m[1], str(b.text, 'text'))));
+    }
+  }
+
+  // TMS webhook. We only take the AWB from it and read the facts from the TMS ourselves.
+  if (post && path === '/api/webhooks/tms') {
+    const b = await body(req);
+    const awb = b.awb ?? b.data?.awb;
+    if (typeof awb === 'string' && env.TMS_API_KEY) {
+      // Answer at once; finish the work after the response.
+      ctx.waitUntil(startByAwb(app(env), env.TMS_API_KEY, awb).catch((e) => log('webhook.error', { error: String(e) })));
+    }
+    return json({ ok: true }, 202);
+  }
+
+  // Customer chat (the WhatsApp stand-in). The random conversation id is the access token.
+  if ((m = path.match(/^\/api\/chat\/([\w-]+)$/))) {
+    const { agent, store } = app(env);
+    if (post) return json(texts(await agent.handle(m[1], str((await body(req)).text, 'text').slice(0, 1000))));
+    const c = await store.get(m[1]);
+    if (!c) throw new HttpError(404, 'Not found');
+    return json({ brand: c.ndr.brand, messages: c.messages });
+  }
+
+  if (path.startsWith('/api/ops/') || path === '/' || path === '/ops') checkOps(req, env);
+
+  if (req.method === 'GET' && path === '/api/ops/conversations') {
+    const all = await app(env).store.recent();
+    return json({ metrics: metrics(all), conversations: all.map(view) });
+  }
+  if (post && path === '/api/ops/pull') {
+    const key = requireKey(env);
+    const a = app(env);
+    const limit = Math.min(Number((await body(req)).limit) || 3, 3);
+    // Also tell the TMS where to send new NDRs.
+    ctx.waitUntil(a.tmsFor(key).registerWebhook(url.origin + '/api/webhooks/tms').catch((e) => log('webhook.register_failed', { error: String(e) })));
+    return json({ started: await contactPage(a, key, 1, limit) });
+  }
+  if (post && path === '/api/ops/demo') {
+    const key = requireKey(env);
+    const b = await body(req);
+    const r = await fetch(`${env.TMS_BASE_URL}/v1/sandbox/ndr`, {
+      method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ reason_code: b.reason_code, language: b.language, customer_name: 'Demo Customer' }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!r.ok) throw new HttpError(502, 'TMS could not create a demo NDR, try again');
+    const started = await app(env).agent.start(key, (await r.json()) as Ndr);
+    return json(view(started.conversation));
+  }
+  if (post && (m = path.match(/^\/api\/ops\/conversations\/([\w-]+)\/(takeover|message)$/))) {
+    const b = await body(req);
+    const { agent } = app(env);
+    const c = m[2] === 'takeover' ? await agent.setTakeover(m[1], Boolean(b.on)) : await agent.opsMessage(m[1], str(b.text, 'text'));
+    return json(view(c));
+  }
+
+  // Pages from the public/ folder.
+  if (req.method === 'GET' && (path === '/' || path === '/ops' || path === '/chat')) {
+    return env.ASSETS.fetch(new Request(new URL(path === '/chat' ? '/chat' : '/ops', url)));
+  }
+  throw new HttpError(404, 'Not found');
+}
+
+export default {
+  async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
+    try {
+      return await route(req, env, ctx);
+    } catch (e: any) {
+      const status = e instanceof HttpError ? e.status
+        : e.message === 'NOT_FOUND' ? 404 : e.message === 'OPTED_OUT' ? 409 : e.message === 'BUSY' ? 503
+        : e instanceof TmsError ? (e.status === 401 || e.status === 404 ? e.status : 502) : 500;
+      log('http.error', { path: new URL(req.url).pathname, status, error: String(e) });
+      const res = json({ error: status === 500 ? 'Internal error' : e.message }, status);
+      if (status === 401 && e instanceof HttpError) res.headers.set('www-authenticate', 'Basic realm="ops"');
+      return res;
+    }
+  },
+
+  // Runs every minute (see wrangler.jsonc).
+  async scheduled(event: { scheduledTime: number }, env: Env): Promise<void> {
+    const a = app(env);
+    const wait = Number(env.REMINDER_MINUTES ?? 30) * 60_000;
+    for (const c of await a.store.waitingForReply(new Date(Date.now() - wait).toISOString(), 4)) {
+      await a.agent.remind(c.id, wait).catch((e) => log('reminder.error', { error: String(e) }));
+    }
+    // Polling backs up the webhook, which the TMS team says drops events. One page a minute.
+    const minute = Math.floor(event.scheduledTime / 60_000);
+    if (env.TMS_API_KEY && minute % 2 === 0) {
+      await contactPage(a, env.TMS_API_KEY, ((minute / 2) % 40) + 1, 2, 60 * 60_000).catch((e) => log('poll.error', { error: String(e) }));
+    }
+  },
+};

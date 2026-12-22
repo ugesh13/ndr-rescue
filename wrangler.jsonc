@@ -1,0 +1,21 @@
+// Cloudflare Workers settings. Secrets are NOT here: add them in the Cloudflare dashboard.
+{
+  "name": "ndr-rescue",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": true },
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true },
+  "keep_vars": true,
+  "vars": {
+    "SUPABASE_URL": "https://qohfrvjfrswnzmnilabn.supabase.co",
+    "TMS_BASE_URL": "https://d2fx6o52qv8n2b.cloudfront.net",
+    "EVAL_HOOKS": "1",
+    "LLM_BASE_URL": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "LLM_MODEL": "gemini-3.5-flash-lite",
+    "INR_PER_M_INPUT": "27",
+    "INR_PER_M_OUTPUT": "225",
+    "REMINDER_MINUTES": "30"
+  }
+}

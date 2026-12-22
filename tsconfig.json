@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "es2022", "module": "nodenext", "moduleResolution": "nodenext",
     "strict": true, "noEmit": true, "allowImportingTsExtensions": true,
-    "verbatimModuleSyntax": true, "erasableSyntaxOnly": true, "skipLibCheck": true
+    "verbatimModuleSyntax": true, "erasableSyntaxOnly": true, "skipLibCheck": true, "resolveJsonModule": true
   },
   "include": ["src", "scripts", "tests"]
 }

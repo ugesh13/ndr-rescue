@@ -1,17 +1,15 @@
 // Optional fallback for messages the rules cannot read. The LLM only CLASSIFIES.
 // It never writes to the customer and never calls the TMS, so it cannot promise a refund.
-import type { Understanding } from './types.ts';
+import type { Conversation, Understanding } from './types.ts';
 import { maskPII, log } from './mask.ts';
 import { allowedDates, todayIST } from './dates.ts';
-
-export const usage = { calls: 0, inputTokens: 0, outputTokens: 0 };
 
 export const llmEnabled = () => Boolean(process.env.LLM_BASE_URL && process.env.LLM_API_KEY && process.env.LLM_MODEL);
 
 const INTENTS = ['stop', 'abuse', 'discount', 'rto', 'prepaid', 'schedule', 'yes', 'no', 'offtopic', 'unclear'];
 const SLOTS = ['morning', 'afternoon', 'evening'];
 
-export async function llmUnderstand(text: string, known: string[]): Promise<Understanding | undefined> {
+export async function llmUnderstand(text: string, known: string[], c: Conversation): Promise<Understanding | undefined> {
   if (!llmEnabled()) return undefined;
   const today = todayIST();
   const system = `You classify one reply from an Indian e-commerce customer about a failed delivery.
@@ -35,9 +33,11 @@ schedule = gives or agrees to a delivery time.`;
       choices: { message: { content: string } }[];
       usage?: { prompt_tokens: number; completion_tokens: number };
     };
-    usage.calls++;
-    usage.inputTokens += data.usage?.prompt_tokens ?? 0;
-    usage.outputTokens += data.usage?.completion_tokens ?? 0;
+    // Counted on the conversation so the console can show cost per rescue.
+    c.llm ??= { calls: 0, inputTokens: 0, outputTokens: 0 };
+    c.llm.calls++;
+    c.llm.inputTokens += data.usage?.prompt_tokens ?? 0;
+    c.llm.outputTokens += data.usage?.completion_tokens ?? 0;
     const raw = data.choices[0].message.content.match(/\{[\s\S]*\}/)?.[0] ?? '{}';
     const j = JSON.parse(raw) as { intent?: string; date?: string; slot?: string };
     // Never trust the model's output shape: keep only values we allow.

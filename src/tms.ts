@@ -16,15 +16,17 @@ export interface TmsOptions {
   baseUrl: string; apiKey: string;
   maxPerMinute?: number; maxAttempts?: number; backoffMs?: number; timeoutMs?: number;
   fetchFn?: typeof fetch;
+  // Shared rate limiter. Without it, the in-memory one below is used.
+  gate?: () => Promise<void>;
 }
 
 export class TmsClient {
-  private opts: Required<TmsOptions>;
+  private opts: Required<Omit<TmsOptions, 'gate'>> & Pick<TmsOptions, 'gate'>;
   private sent: number[] = [];   // timestamps of requests in the last 60 seconds
 
   constructor(o: TmsOptions) {
     // 28 not 30: leaves a little room for clock differences with the server.
-    this.opts = { maxPerMinute: 28, maxAttempts: 6, backoffMs: 400, timeoutMs: 10_000, fetchFn: fetch, ...o };
+    this.opts = { maxPerMinute: 28, maxAttempts: 6, backoffMs: 400, timeoutMs: 10_000, fetchFn: (url, init) => fetch(url, init), ...o };
   }
 
   // Sliding window rate limiter: wait until a slot is free in the last 60 seconds.
@@ -40,7 +42,7 @@ export class TmsClient {
   private async request<T>(method: string, path: string, body?: unknown, idemKey?: string): Promise<T> {
     let lastError: unknown;
     for (let attempt = 1; attempt <= this.opts.maxAttempts; attempt++) {
-      await this.waitForSlot();
+      await (this.opts.gate ? this.opts.gate() : this.waitForSlot());
       let wait = this.opts.backoffMs * 2 ** (attempt - 1) * (0.5 + Math.random() / 2);
       try {
         const res = await this.opts.fetchFn(this.opts.baseUrl + path, {

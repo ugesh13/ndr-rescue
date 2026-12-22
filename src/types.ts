@@ -72,4 +72,5 @@ export interface Conversation {
   createdAt: string;
   lastActivityAt: string;
   resolvedAt?: string;
+  llm?: { calls: number; inputTokens: number; outputTokens: number };
 }

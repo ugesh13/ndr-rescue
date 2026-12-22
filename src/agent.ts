@@ -14,20 +14,11 @@ import { log } from './mask.ts';
 const now = () => new Date().toISOString();
 
 export class Agent {
-  private locks = new Map<string, Promise<unknown>>();
   private store: Store;
   private tmsFor: (apiKey: string) => TmsClient;
 
   constructor(store: Store, tmsFor: (apiKey: string) => TmsClient) {
     this.store = store; this.tmsFor = tmsFor;
-  }
-
-  // Two messages for the same conversation must not be processed at the same time.
-  private lock<T>(key: string, fn: () => Promise<T>): Promise<T> {
-    const result = (this.locks.get(key) ?? Promise.resolve()).then(fn, fn);
-    const tail = result.catch(() => {}).finally(() => { if (this.locks.get(key) === tail) this.locks.delete(key); });
-    this.locks.set(key, tail);
-    return result;
   }
 
   private event(c: Conversation, type: string, detail = ''): void {
@@ -45,8 +36,8 @@ export class Agent {
 
   // Sends the first message for a failed delivery. Calling it twice returns the same conversation.
   start(apiKey: string, ndr: Ndr): Promise<{ conversation: Conversation; messages: string[] }> {
-    return this.lock(`start:${apiKey}:${ndr.awb}`, async () => {
-      const existing = this.store.findByAwb(apiKey, ndr.awb);
+    return this.store.lock(`start:${apiKey}:${ndr.awb}`, async () => {
+      const existing = await this.store.findByAwb(apiKey, ndr.awb);
       if (existing && existing.ndr.ndr_id === ndr.ndr_id) {
         const first = existing.messages.find((m) => m.from === 'agent');
         return { conversation: existing, messages: first && !existing.customerReplied ? [first.text] : [] };
@@ -59,22 +50,22 @@ export class Agent {
         createdAt: now(), lastActivityAt: now(),
       };
       const out: string[] = [];
-      if (shipment.opted_out || this.store.isOptedOut(apiKey, ndr.customer.phone)) {
+      if (shipment.opted_out || await this.store.isOptedOut(apiKey, ndr.customer.phone)) {
         c.state = 'opted_out';
         this.event(c, 'not_contacted', 'customer opted out');
       } else {
         this.reply(c, opening(ndr, c.lang), out);
         this.event(c, 'contacted', c.lang);
       }
-      this.store.save(c);
+      await this.store.save(c);
       return { conversation: c, messages: out };
     });
   }
 
   // One customer message in, the agent's replies out. Returns after any TMS write has finished.
   handle(id: string, text: string): Promise<string[]> {
-    return this.lock(id, async () => {
-      const c = this.store.get(id);
+    return this.store.lock(id, async () => {
+      const c = await this.store.get(id);
       if (!c) throw new Error('NOT_FOUND');
       c.messages.push({ from: 'customer', text, at: now() });
       c.customerReplied = true;
@@ -88,7 +79,7 @@ export class Agent {
         this.reply(c, say('writeFailed', c.lang), out);
       }
       c.lastActivityAt = now();
-      this.store.save(c);
+      await this.store.save(c);
       return out;
     });
   }
@@ -99,7 +90,7 @@ export class Agent {
     const known = [c.ndr.customer.name, c.ndr.customer.phone, c.ndr.address.line1];
     // Address replies are parsed on our server only, never sent to the LLM.
     if (c.ndr.reason_code === 'ADDRESS_ISSUE' && c.state === 'open') return rules;
-    return (await llmUnderstand(text, known)) ?? rules;
+    return (await llmUnderstand(text, known, c)) ?? rules;
   }
 
   private async respond(c: Conversation, text: string, out: string[]): Promise<void> {
@@ -217,7 +208,7 @@ export class Agent {
 
   private async optOut(c: Conversation, out: string[]): Promise<void> {
     // Record locally first: even if the TMS is down we must not message again.
-    this.store.optOut(c.apiKey, c.ndr.customer.phone);
+    await this.store.optOut(c.apiKey, c.ndr.customer.phone);
     c.state = 'opted_out'; c.pending = undefined; c.outcome = 'opt_out';
     this.reply(c, say('optOut', c.lang), out);
     try {
@@ -230,11 +221,11 @@ export class Agent {
 
   // Called by a timer: one reminder, then hand to the ops desk.
   remind(id: string, afterMs: number): Promise<void> {
-    return this.lock(id, async () => {
-      const c = this.store.get(id);
+    return this.store.lock(id, async () => {
+      const c = await this.store.get(id);
       if (!c || c.takeover || c.customerReplied || c.state !== 'open') return;
       if (Date.now() - Date.parse(c.lastActivityAt) < afterMs) return;
-      if (this.store.isOptedOut(c.apiKey, c.ndr.customer.phone)) return;
+      if (await this.store.isOptedOut(c.apiKey, c.ndr.customer.phone)) return;
       if (!c.reminded) {
         c.reminded = true;
         this.reply(c, say('reminder', c.lang, openingQuestion(c.ndr, c.lang)), []);
@@ -243,30 +234,30 @@ export class Agent {
         c.state = 'needs_ops';
         this.event(c, 'handed_to_ops', 'no reply');
       }
-      this.store.save(c);
+      await this.store.save(c);
     });
   }
 
   // Ops console actions.
   setTakeover(id: string, on: boolean): Promise<Conversation> {
-    return this.lock(id, async () => {
-      const c = this.store.get(id);
+    return this.store.lock(id, async () => {
+      const c = await this.store.get(id);
       if (!c) throw new Error('NOT_FOUND');
       c.takeover = on;
       this.event(c, on ? 'human_takeover' : 'agent_resumed');
-      this.store.save(c);
+      await this.store.save(c);
       return c;
     });
   }
 
   opsMessage(id: string, text: string): Promise<Conversation> {
-    return this.lock(id, async () => {
-      const c = this.store.get(id);
+    return this.store.lock(id, async () => {
+      const c = await this.store.get(id);
       if (!c) throw new Error('NOT_FOUND');
       if (c.state === 'opted_out') throw new Error('OPTED_OUT');
       c.messages.push({ from: 'ops', text, at: now() });
       this.event(c, 'ops_message');
-      this.store.save(c);
+      await this.store.save(c);
       return c;
     });
   }

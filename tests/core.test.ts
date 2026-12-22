@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TmsClient } from '../src/tms.ts';
 import { Agent } from '../src/agent.ts';
-import { Store } from '../src/store.ts';
+import { MemoryStore } from '../src/store.ts';
 import { maskPII } from '../src/mask.ts';
 import { addDays, isSunday, todayIST } from '../src/dates.ts';
 import type { Action, Ndr } from '../src/types.ts';
@@ -49,7 +49,7 @@ function setup(reason: Ndr['reason_code']) {
     isServiceable: async (p: string) => p !== '999999',
     write: async (_n: string, _a: string, a: Action) => { writes.push(a); return 'written'; },
   } as unknown as TmsClient;
-  const agent = new Agent(new Store(), () => fake);
+  const agent = new Agent(new MemoryStore(), () => fake);
   const ndr: Ndr = {
     ndr_id: 'N1', awb: 'A1', brand: 'Plum', reason_code: reason, attempted_at: new Date().toISOString(), payment_mode: 'COD',
     cod_amount: 499, items: [], customer: { name: 'Asha Rao', phone: '9876543210', preferred_language: null },
@@ -89,4 +89,10 @@ test('an unserviceable pincode is rejected before any write', async () => {
 test('phone numbers and addresses are masked', () => {
   const out = maskPII('Call 9876543210, Flat 302, Shanti Apartments, 560038');
   assert.doesNotMatch(out, /9876543210|Shanti|560038/);
+});
+
+test('masking leaves ordinary log fields readable', () => {
+  const line = JSON.stringify({ status: 401, path: '/api/ops' });
+  assert.equal(maskPII(line), line);
+  assert.doesNotMatch(maskPII('108, Civil Lines'), /Civil/);
 });

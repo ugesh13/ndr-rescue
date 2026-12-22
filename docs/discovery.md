@@ -48,7 +48,7 @@ Week 1 we watch: reply rate, share of conversations needing a human, wrong write
 | Rules first, LLM only for unclear messages | Cheap, predictable, addresses stay on our server | New phrasings need the LLM or a human |
 | Replies are fixed templates | The agent cannot promise anything it should not | Sounds less natural |
 | Confirm, then write | A wrong reschedule is worse than one extra message | One more step for the customer |
-| One server with SQLite | Easy to run and explain | Would need a shared database and queue at full scale |
+| Cloudflare Worker with Supabase | Free, always reachable, nothing to patch | State, locks and the rate limit must live in the database; volume needs a queue |
 
 ## Risks
 | Risk | Mitigation |

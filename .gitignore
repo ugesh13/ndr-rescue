@@ -2,3 +2,5 @@ node_modules/
 data/*.db*
 .env
 data/sample_conversations.jsonl
+.dev.vars
+.wrangler/

@@ -1,48 +1,117 @@
-// Storage: SQLite (built into Node). Each conversation is one row holding JSON.
-import { DatabaseSync } from 'node:sqlite';
+// Storage. The live app uses Supabase (Postgres) through its REST API; tests use memory.
 import { createHash } from 'node:crypto';
 import type { Conversation } from './types.ts';
 
 export const phoneHash = (phone: string) => createHash('sha256').update(phone.replace(/\D/g, '').slice(-10)).digest('hex');
+// We never store or search by the raw TMS key outside the conversation itself.
+export const tenantOf = (apiKey: string) => createHash('sha256').update(apiKey).digest('hex').slice(0, 24);
 
-export class Store {
-  private db: DatabaseSync;
+export interface Store {
+  save(c: Conversation): Promise<void>;
+  get(id: string): Promise<Conversation | undefined>;
+  findByAwb(apiKey: string, awb: string): Promise<Conversation | undefined>;
+  recent(limit?: number): Promise<Conversation[]>;
+  waitingForReply(olderThan: string, limit: number): Promise<Conversation[]>;
+  optOut(apiKey: string, phone: string): Promise<void>;
+  isOptedOut(apiKey: string, phone: string): Promise<boolean>;
+  // Runs fn while nobody else holds the same key.
+  lock<T>(key: string, fn: () => Promise<T>): Promise<T>;
+}
 
-  constructor(path = ':memory:') {
-    this.db = new DatabaseSync(path);
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, api_key TEXT NOT NULL, awb TEXT NOT NULL, data TEXT NOT NULL);
-      CREATE INDEX IF NOT EXISTS conv_awb ON conversations (api_key, awb);
-      CREATE TABLE IF NOT EXISTS opt_outs (phone_hash TEXT NOT NULL, api_key TEXT NOT NULL, PRIMARY KEY (phone_hash, api_key));
-    `);
+export class MemoryStore implements Store {
+  private rows = new Map<string, string>();
+  private optOuts = new Set<string>();
+  private locks = new Map<string, Promise<unknown>>();
+
+  private list(): Conversation[] {
+    return [...this.rows.values()].map((r) => JSON.parse(r) as Conversation).reverse();
+  }
+  async save(c: Conversation) { this.rows.set(c.id, JSON.stringify(c)); }
+  async get(id: string) { const r = this.rows.get(id); return r ? (JSON.parse(r) as Conversation) : undefined; }
+  async findByAwb(apiKey: string, awb: string) { return this.list().find((c) => c.apiKey === apiKey && c.ndr.awb === awb); }
+  async recent(limit = 200) { return this.list().slice(0, limit); }
+  async waitingForReply(olderThan: string, limit: number) {
+    return this.list().filter((c) => c.state === 'open' && !c.customerReplied && !c.takeover && c.lastActivityAt < olderThan).slice(0, limit);
+  }
+  async optOut(apiKey: string, phone: string) { this.optOuts.add(tenantOf(apiKey) + phoneHash(phone)); }
+  async isOptedOut(apiKey: string, phone: string) { return this.optOuts.has(tenantOf(apiKey) + phoneHash(phone)); }
+  lock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const result = (this.locks.get(key) ?? Promise.resolve()).then(fn, fn);
+    const tail = result.catch(() => {}).finally(() => { if (this.locks.get(key) === tail) this.locks.delete(key); });
+    this.locks.set(key, tail);
+    return result;
+  }
+}
+
+export class SupabaseStore implements Store {
+  private url: string;
+  private key: string;
+  constructor(url: string, key: string) { this.url = url; this.key = key; }
+
+  private async call<T>(method: string, path: string, body?: unknown, prefer?: string): Promise<T> {
+    const res = await fetch(`${this.url}/rest/v1/${path}`, {
+      method,
+      headers: {
+        apikey: this.key,
+        // Old-style keys are JWTs and also go in Authorization; new sb_secret_ keys do not.
+        ...(this.key.startsWith('eyJ') ? { authorization: `Bearer ${this.key}` } : {}),
+        'content-type': 'application/json',
+        ...(prefer ? { prefer } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`Database ${res.status}: ${text.slice(0, 200)}`);
+    return (text ? JSON.parse(text) : undefined) as T;
   }
 
-  save(c: Conversation): void {
-    this.db.prepare(`INSERT INTO conversations (id, api_key, awb, data) VALUES (?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET data = excluded.data`).run(c.id, c.apiKey, c.ndr.awb, JSON.stringify(c));
+  private async select(query: string): Promise<Conversation[]> {
+    const rows = await this.call<{ data: Conversation }[]>('GET', `conversations?select=data&${query}`);
+    return rows.map((r) => r.data);
   }
 
-  get(id: string): Conversation | undefined {
-    const row = this.db.prepare('SELECT data FROM conversations WHERE id = ?').get(id) as { data: string } | undefined;
-    return row && JSON.parse(row.data);
+  async save(c: Conversation) {
+    await this.call('POST', 'conversations?on_conflict=id',
+      { id: c.id, tenant: tenantOf(c.apiKey), awb: c.ndr.awb, ndr_id: c.ndr.ndr_id, data: c, updated_at: new Date().toISOString() },
+      'resolution=merge-duplicates,return=minimal');
+  }
+  async get(id: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return undefined;
+    return (await this.select(`id=eq.${id}`))[0];
+  }
+  async findByAwb(apiKey: string, awb: string) {
+    return (await this.select(`tenant=eq.${tenantOf(apiKey)}&awb=eq.${encodeURIComponent(awb)}&order=created_at.desc&limit=1`))[0];
+  }
+  recent(limit = 200) { return this.select(`order=updated_at.desc&limit=${limit}`); }
+  waitingForReply(olderThan: string, limit: number) {
+    return this.select(`data->>state=eq.open&data->>customerReplied=eq.false&data->>takeover=eq.false&updated_at=lt.${olderThan}&order=updated_at.asc&limit=${limit}`);
+  }
+  async optOut(apiKey: string, phone: string) {
+    await this.call('POST', 'opt_outs', { tenant: tenantOf(apiKey), phone_hash: phoneHash(phone) }, 'resolution=ignore-duplicates,return=minimal');
+  }
+  async isOptedOut(apiKey: string, phone: string) {
+    const rows = await this.call<unknown[]>('GET', `opt_outs?select=tenant&tenant=eq.${tenantOf(apiKey)}&phone_hash=eq.${phoneHash(phone)}`);
+    return rows.length > 0;
   }
 
-  findByAwb(apiKey: string, awb: string): Conversation | undefined {
-    const row = this.db.prepare('SELECT data FROM conversations WHERE api_key = ? AND awb = ? ORDER BY rowid DESC LIMIT 1')
-      .get(apiKey, awb) as { data: string } | undefined;
-    return row && JSON.parse(row.data);
+  async lock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    for (let attempt = 0; !(await this.call<boolean>('POST', 'rpc/try_lock', { p_key: key, p_seconds: 150 })); attempt++) {
+      if (attempt >= 200) throw new Error('BUSY');
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    try {
+      return await fn();
+    } finally {
+      await this.call('DELETE', `locks?key=eq.${encodeURIComponent(key)}`);
+    }
   }
 
-  all(): Conversation[] {
-    const rows = this.db.prepare('SELECT data FROM conversations ORDER BY rowid DESC').all() as { data: string }[];
-    return rows.map((r) => JSON.parse(r.data));
-  }
-
-  optOut(apiKey: string, phone: string): void {
-    this.db.prepare('INSERT OR IGNORE INTO opt_outs (phone_hash, api_key) VALUES (?, ?)').run(phoneHash(phone), apiKey);
-  }
-
-  isOptedOut(apiKey: string, phone: string): boolean {
-    return Boolean(this.db.prepare('SELECT 1 FROM opt_outs WHERE phone_hash = ? AND api_key = ?').get(phoneHash(phone), apiKey));
+  // Waits until the shared TMS rate limit has room.
+  async tmsSlot(apiKey: string, maxPerMinute = 28): Promise<void> {
+    for (;;) {
+      const wait = await this.call<number>('POST', 'rpc/take_tms_slot', { p_tenant: tenantOf(apiKey), p_max: maxPerMinute });
+      if (wait <= 0) return;
+      await new Promise((r) => setTimeout(r, wait));
+    }
   }
 }

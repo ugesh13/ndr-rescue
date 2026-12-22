@@ -2,12 +2,19 @@
   "name": "ndr-rescue",
   "version": "1.0.0",
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
-    "start": "node src/server.ts",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
     "test": "node --test tests/*.test.ts",
     "eval": "node scripts/eval.ts",
     "typecheck": "tsc --noEmit"
   },
-  "devDependencies": { "@types/node": "^22", "typescript": "^5" }
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "^5",
+    "wrangler": "^4"
+  }
 }

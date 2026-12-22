@@ -2,7 +2,7 @@
 // and compares what was written with the expected ("gold") outcome.
 import { readFileSync } from 'node:fs';
 import { Agent } from '../src/agent.ts';
-import { Store } from '../src/store.ts';
+import { MemoryStore } from '../src/store.ts';
 import { addDays, isSunday, todayIST } from '../src/dates.ts';
 import type { Action, Ndr } from '../src/types.ts';
 
@@ -17,7 +17,7 @@ const fakeTms = {
   isServiceable: async () => true,
   write: async (_n: string, _a: string, action: Action) => { writes.push(action); return 'written'; },
 } as any;
-const agent = new Agent(new Store(), () => fakeTms);
+const agent = new Agent(new MemoryStore(), () => fakeTms);
 
 const failures: string[] = [];
 let skipped = 0, passed = 0, i = 0;

@@ -3,12 +3,13 @@
 An agent that contacts customers after a failed delivery, agrees the fix in chat (English, Hindi, Hinglish, Tamil), and writes it back to the TMS.
 
 ## Run
-Needs Node 22.18 or newer. No runtime dependencies.
+Runs on Cloudflare Workers, with data in Supabase (Postgres).
 
-    copy .env.example .env      (then put your TMS key in .env)
-    node --env-file=.env src/server.ts
+1. Database: run `supabase/schema.sql` once in the Supabase SQL editor.
+2. Secrets: add SUPABASE_SECRET_KEY, LLM_API_KEY, TMS_API_KEY and (optionally) OPS_PASSWORD in the Worker settings.
+3. Deploy: connect this repo to a Cloudflare Worker named `ndr-rescue`, or run `npm run deploy`.
 
-Open http://localhost:3000 for the ops console.
+Locally: copy `.env.example` to `.dev.vars`, fill it in, `npm install`, `npm run dev`.
 
 Test: `npm test`. To score the sample conversations, copy `sample_conversations.jsonl` from the pilot pack into `data/` (not committed, it is the organisers' data), then `npm run eval`.
 
@@ -18,7 +19,7 @@ Test: `npm test`. To score the sample conversations, copy `sample_conversations.
                                     |  confirm, then write
                                     v
                                   tms.ts -> TMS
-    ops.html <- server.ts <- store.ts (SQLite)
+    ops.html <- worker.ts <- store.ts (Supabase)
 
 | File | What it does |
 |---|---|
@@ -28,7 +29,8 @@ Test: `npm test`. To score the sample conversations, copy `sample_conversations.
 | src/llm.ts | Optional LLM fallback, classifies only, on masked text |
 | src/replies.ts | Fixed reply templates in 4 languages |
 | src/mask.ts | Hides phone numbers and addresses |
-| src/server.ts | Eval hooks, chat API, ops API |
+| src/worker.ts | Eval hooks, chat API, ops API, reminders and polling |
+| supabase/schema.sql | Tables, the lock and the shared rate limit |
 
 ## Not done yet
 One address-change conversation has run against the live sandbox. Not deployed, no LLM key tested. The 300/300 sample score is for rules tuned on those samples, so hidden conversations will score lower.
