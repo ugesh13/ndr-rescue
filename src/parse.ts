@@ -21,6 +21,8 @@ const DISCOUNT = /\b(discounts?|refunds?|cashback|coupon|offer do|free delivery|
 const RTO = /\b(never ordered|didn'?t order|did not order|not ordered|cancel|don'?t want|do not want|not interested|return it|send it back|nahi chahiye|nahin chahiye|order hi nahi|wapas (le|bhej))\b|ऑर्डर नहीं|रद्द|नहीं चाहिए|वापस ले|ஆர்டர் செய்யவில்லை|ரத்து|வேண்டாம்|திருப்பி/i;
 const PREPAID = /\b(online|upi|prepaid|gpay|google pay|phonepe|paytm|payment link|pay now|by card)\b|ऑनलाइन|ஆன்லைனில்|ஆன்லைன்/i;
 const OFFTOPIC = /\b(cricket|match|score|weather|recommend|movie|song|joke|who are you)\b|मैच|मौसम|மேட்ச்|வானிலை/i;
+const DETAILS = /\b(details?|status|track(ing)?|where is|where's|what('s| is) (in|my)|which (item|order|product|parcel)|how much|amount|when will|kab (aayega|ayega|milega)|kahan|kidhar|kitna|kitne ka)\b|विवरण|जानकारी|डिटेल|कहाँ|कहां|कब आएगा|कितन|விவரம்|விவரங்கள்|எங்கே|எப்போது வரும்|எவ்வளவு/i;
+const GREETING = /^\s*(hi+|hello+|hey|hai|namaste|namaskar|good (morning|afternoon|evening)|(i )?(need|want) (a |some )?help|help( me)?|madad|नमस्ते|मदद|வணக்கம்|உதவி)[\s,.!?।]*(sir|madam|ji|chahiye)?[\s,.!?।]*$/i;
 const YES = /^\s*(yes|yeah|yep|y|ok|okay|sure|correct|confirm(ed)?|right|haan|han|ha|ji|sahi|theek|thik|हाँ|हां|जी|सही|ठीक|ஆம்|சரி|ஆமாம்)([\s,.!।]+(yes|correct|please|that'?s right|sahi|hai|theek|ji|है|सही|சரி))*[\s.!।]*$/i;
 const NO = /^\s*(no|nope|wrong|incorrect|nahi|nahin|galat|नहीं|गलत|இல்லை|தவறு)([\s,.!।]+(wrong|hai|है))*[\s.!।]*$/i;
 
@@ -84,6 +86,8 @@ export function parseMessage(text: string, today = todayIST()): Understanding {
   if (address.line1 || address.pincode || address.badPincode) return { intent: 'address', ...address };
   if (has(text, RTO)) return { intent: 'rto' };
   if (has(text, PREPAID)) return { intent: 'prepaid' };
+  if (has(text, DETAILS)) return { intent: 'details' };
+  if (has(text, GREETING)) return { intent: 'greeting' };
 
   const date = parseDate(text, today);
   const slot = parseSlot(text);

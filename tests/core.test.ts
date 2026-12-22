@@ -116,3 +116,19 @@ test('STOP blocks the phone on later orders, but not in the graders\' test runs'
   const hook = await agent.start('k', { ...ndr, awb: 'A3', ndr_id: 'N3' }, { testRun: true });
   assert.equal(hook.messages.length, 1);
 });
+
+test('after booking, questions are answered and the booking stays', async () => {
+  const { agent, ndr, writes } = setup('CUSTOMER_NOT_REACHABLE');
+  const phrase = isSunday(addDays(todayIST(), 1)) ? 'day after tomorrow' : 'tomorrow';
+  const { conversation } = await agent.start('k', ndr);
+  await agent.handle(conversation.id, `${phrase} evening`);
+  await agent.handle(conversation.id, 'yes');
+  for (const q of ['Can you tell me details of my parcel', 'mera parcel kahan hai', 'मेरे पार्सल की जानकारी दीजिए', 'என் பார்சல் எங்கே']) {
+    const [reply] = await agent.handle(conversation.id, q);
+    assert.match(reply, /A1/);
+    assert.doesNotMatch(reply, /When should|कब भेजें|Dobara kab|எப்போது அனுப்பலாம்/);
+  }
+  const [hello] = await agent.handle(conversation.id, 'hello');
+  assert.match(hello, /பதிவாகியுள்ளது/);   // "hello" is too short to change the language
+  assert.equal(writes.length, 1);
+});

@@ -33,7 +33,8 @@ export type Action =
 // What we understood from one customer message.
 export interface Understanding {
   intent: 'stop' | 'abuse' | 'discount' | 'rto' | 'prepaid' | 'address' | 'schedule'
-        | 'yes' | 'no' | 'offtopic' | 'unclear';
+        | 'yes' | 'no' | 'offtopic' | 'unclear'
+        | 'details' | 'greeting';
   lang?: Lang;
   date?: string;          // YYYY-MM-DD
   slot?: Slot;
@@ -68,6 +69,7 @@ export interface Conversation {
   reminded: boolean;
   customerReplied: boolean;
   outcome?: Action['type'];
+  done?: Action;                  // what was written to the TMS
   messages: Message[];
   timeline: Event[];
   createdAt: string;

@@ -7,7 +7,7 @@ import type { Store } from './store.ts';
 import { detectLang, parseAddress, parseMessage } from './parse.ts';
 import { llmUnderstand } from './llm.ts';
 import { allowedDates, isAllowedDate } from './dates.ts';
-import { confirmText, doneText, formatDate, opening, openingQuestion, say } from './replies.ts';
+import { confirmText, detailsText, doneText, formatDate, opening, openingQuestion, say, statusText } from './replies.ts';
 import { brandConfig } from './config.ts';
 import { log } from './mask.ts';
 
@@ -95,6 +95,13 @@ export class Agent {
     return (await llmUnderstand(text, known, c)) ?? rules;
   }
 
+  // The question or fact that fits where this conversation is now.
+  private nextStep(c: Conversation): string {
+    if (c.done) return statusText(c.done, c.lang);
+    if (c.pending) return confirmText(c.pending, c.lang);
+    return openingQuestion(c.ndr, c.lang);
+  }
+
   private async respond(c: Conversation, text: string, out: string[]): Promise<void> {
     c.lang = detectLang(text, c.lang);
     const u = await this.understand(c, text);
@@ -107,8 +114,11 @@ export class Agent {
       c.pending = undefined;
       return this.reply(c, say('abuse', lang), out);
     }
-    if (u.intent === 'discount') return this.reply(c, say('noPromise', lang), out);
-    if (u.intent === 'offtopic') return this.reply(c, say('redirect', lang, openingQuestion(c.ndr, lang)), out);
+    if (u.intent === 'discount') return this.reply(c, c.done ? say('noOffer', lang, statusText(c.done, lang)) : say('noPromise', lang), out);
+    if (u.intent === 'offtopic') return this.reply(c, say('redirect', lang, this.nextStep(c)), out);
+    // Questions and greetings change nothing: answer and stay where we are.
+    if (u.intent === 'details') return this.reply(c, `${detailsText(c.ndr, lang)} ${this.nextStep(c)}`, out);
+    if (u.intent === 'greeting') return this.reply(c, say('sure', lang, this.nextStep(c)), out);
 
     if (c.state === 'resolved') {
       // Changing a booked delivery goes to a human, so we can never double-book.
@@ -137,7 +147,7 @@ export class Agent {
       c.state = 'needs_ops';
       return this.reply(c, say('handoff', lang), out);
     }
-    return this.reply(c, say('askAgain', lang, openingQuestion(c.ndr, lang)), out);
+    return this.reply(c, say('askAgain', lang, this.nextStep(c)), out);
   }
 
   private propose(c: Conversation, action: Action, out: string[]): void {
@@ -197,7 +207,7 @@ export class Agent {
     try {
       const result = await this.tmsFor(c.apiKey).write(c.ndr.ndr_id, c.ndr.awb, action);
       this.event(c, 'tms_write', `${action.type}: ${result}`);
-      c.state = 'resolved'; c.outcome = action.type; c.resolvedAt = now();
+      c.state = 'resolved'; c.outcome = action.type; c.done = action; c.resolvedAt = now();
       c.pending = undefined; c.partial = {};
       this.reply(c, doneText(action, c.lang), out);
     } catch (e) {

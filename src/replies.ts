@@ -16,7 +16,7 @@ export const formatDate = (date: string, lang: Lang) =>
 type Key =
   | 'askSlot' | 'askDate' | 'badDate' | 'askAddress' | 'askLine1' | 'askLandmark' | 'askPincode'
   | 'badPincode' | 'unservedPincode' | 'askAgain' | 'redirect' | 'noPromise' | 'abuse' | 'optOut'
-  | 'handoff' | 'writeFailed' | 'alreadyDone' | 'reminder' | 'yesNo';
+  | 'handoff' | 'writeFailed' | 'alreadyDone' | 'reminder' | 'yesNo' | 'noOffer' | 'sure';
 
 const TEXT: Record<Key, Record<Lang, string>> = {
   askSlot: {
@@ -109,6 +109,16 @@ const TEXT: Record<Key, Record<Lang, string>> = {
     hi: 'याद दिलाना: आपका पार्सल अभी भी इंतज़ार में है। {x}',
     hinglish: 'Reminder: aapka parcel abhi bhi wait kar raha hai. {x}',
     ta: 'நினைவூட்டல்: உங்கள் பார்சல் இன்னும் காத்திருக்கிறது. {x}' },
+  noOffer: {
+    en: 'Sorry, I cannot offer discounts or refunds. {x}',
+    hi: 'माफ़ कीजिए, मैं कोई छूट या रिफंड नहीं दे सकता। {x}',
+    hinglish: 'Sorry, main discount ya refund nahi de sakta. {x}',
+    ta: 'மன்னிக்கவும், தள்ளுபடி அல்லது ரீஃபண்ட் வழங்க முடியாது. {x}' },
+  sure: {
+    en: 'Sure, I can help. {x}',
+    hi: 'जी, मैं मदद करता हूँ। {x}',
+    hinglish: 'Ji, main help karta hoon. {x}',
+    ta: 'நிச்சயமாக உதவுகிறேன். {x}' },
   yesNo: {
     en: 'Please reply Yes to confirm, or tell me what to change.',
     hi: 'पुष्टि के लिए "हाँ" लिखें, या बताइए क्या बदलना है।',
@@ -162,7 +172,35 @@ export function opening(ndr: Ndr, lang: Lang): string {
   return `${hello} ${OPENING[ndr.reason_code][lang]} ${FOOTER[lang]}`;
 }
 
-export const openingQuestion = (ndr: Ndr, lang: Lang) => OPENING[ndr.reason_code][lang];
+export const openingQuestion = (ndr: Ndr, lang: Lang) => {
+  const q = OPENING[ndr.reason_code][lang];
+  return q[0].toUpperCase() + q.slice(1);
+};
+
+// Where things stand after something was written to the TMS.
+export function statusText(done: Action, lang: Lang): string {
+  const d = done.type === 'reattempt' ? `${formatDate(done.date, lang)}, ${SLOT[lang][done.slot]}` : '';
+  const t: Record<string, Record<Lang, string>> = {
+    reattempt: { en: `Your delivery is booked for ${d}.`, hi: `आपकी डिलीवरी ${d} के लिए तय है।`, hinglish: `Aapki delivery ${d} ke liye book hai.`, ta: `உங்கள் டெலிவரி ${d} அன்று பதிவாகியுள்ளது.` },
+    address_update: { en: 'Your new address is saved.', hi: 'आपका नया पता सेव है।', hinglish: 'Aapka naya address save hai.', ta: 'உங்கள் புதிய முகவரி சேமிக்கப்பட்டது.' },
+    prepaid: { en: 'A payment link has been sent so you can pay online.', hi: 'ऑनलाइन भुगतान का link भेज दिया गया है।', hinglish: 'Online payment ka link bhej diya gaya hai.', ta: 'ஆன்லைனில் செலுத்த payment link அனுப்பப்பட்டது.' },
+    rto: { en: 'This delivery is cancelled and the parcel is being returned.', hi: 'यह डिलीवरी रद्द है और पार्सल वापस भेजा जा रहा है।', hinglish: 'Yeh delivery cancel hai aur parcel return ho raha hai.', ta: 'இந்த டெலிவரி ரத்து செய்யப்பட்டு பார்சல் திருப்பி அனுப்பப்படுகிறது.' },
+  };
+  return t[done.type]?.[lang] ?? '';
+}
+
+// Facts about this customer's own parcel only, taken from the TMS record for this conversation.
+export function detailsText(ndr: Ndr, lang: Lang): string {
+  const items = ndr.items.map((i) => `${i.name} x${i.qty}`).join(', ') || '-';
+  const where = `${ndr.address.city} ${ndr.address.pincode}`;
+  const t: Record<Lang, string> = {
+    en: `Your ${ndr.brand} parcel (tracking number ${ndr.awb}): ${items}, Rs ${ndr.cod_amount}, going to ${where}.`,
+    hi: `आपका ${ndr.brand} पार्सल (tracking number ${ndr.awb}): ${items}, Rs ${ndr.cod_amount}, पता ${where}।`,
+    hinglish: `Aapka ${ndr.brand} parcel (tracking number ${ndr.awb}): ${items}, Rs ${ndr.cod_amount}, address ${where}.`,
+    ta: `உங்கள் ${ndr.brand} பார்சல் (tracking number ${ndr.awb}): ${items}, Rs ${ndr.cod_amount}, முகவரி ${where}.`,
+  };
+  return t[lang];
+}
 
 // Repeats the choice back before anything is written.
 export function confirmText(a: Action, lang: Lang): string {
