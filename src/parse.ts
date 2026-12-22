@@ -100,6 +100,17 @@ const THANKS = /^\s*((ok(ay)?|great|good|super)[\s,.!]+)?(thanks?( you)?( so muc
 const YES = /^\s*(yes|yeah|yep|y|ok|okay|sure|correct|confirm(ed)?|right|haan|han|ha|ji|sahi|theek|thik|हाँ|हां|जी|सही|ठीक|ஆம்|சரி|ஆமாம்)([\s,.!।]+(yes|correct|please|that'?s right|sahi|hai|theek|ji|है|सही|சரி))*[\s.!।]*$/i;
 const NO = /^\s*(no|nope|wrong|incorrect|nahi|nahin|galat|नहीं|गलत|இல்லை|தவறு)([\s,.!।]+(wrong|hai|है))*[\s.!।]*$/i;
 
+// "Don't cancel" contains "cancel" but means the opposite, so these phrases are read first.
+const KEEP = new RegExp([
+  "\\b(?:do not|don['’]?t|never|no need to|not to)\\s+(?:(?:want|wish|need|have)\\s+(?:you\\s+)?to\\s+|ever\\s+)?(?:cancel|cancle|return)\\b(?:\\s+(?:it|this|(?:the |my )?(?:order|parcel|delivery)))?",
+  '\\bmat\\s+(?:cancel|cancle|wapas)\\b(?:\\s+(?:karna|karo|karein|kijiye|bhejo|bhejna))?',
+  '\\b(?:cancel|cancle|wapas|return)\\s+(?:mat|nahi|nahin|na)\\b(?:\\s+(?:karna|karo|karein|kijiye|bhejo|bhejna))?(?:\\s+hai)?',
+  '(?:रद्द|कैंसिल|कैंसल|वापस)\\s*(?:मत|नहीं|ना|न(?![\\u0900-\\u097F]))(?:\\s*(?:करना|करो|करें|कीजिए|कीजिये|भेजो|भेजना|भेजें))?(?:\\s+है)?',
+  'मत\\s+(?:रद्द|कैंसिल|कैंसल)(?:\\s*(?:करना|करो|करें|कीजिए))?',
+  '(?:ரத்து|கேன்சல்)\\s*(?:செய்ய|பண்ண)?\\s*(?:வேண்டாம்|வேணாம்|கூடாது|செய்யாதீர்கள்|செய்யாதீங்க|செய்யாதே|பண்ணாதீர்கள்|பண்ணாதீங்க|பண்ணாதே)',
+  'திருப்பி\\s*(?:அனுப்ப\\s*(?:வேண்டாம்|வேணாம்|கூடாது)|அனுப்பாதீர்கள்|அனுப்பாதீங்க)',
+].join('|'), 'gi');
+
 export function parseDate(text: string, today = todayIST()): string | undefined {
   const t = text.toLowerCase();
   if (has(t, /day after( tomorrow)?|\bparson?\b|परसों|நாளை மறுநாள்|நாளான்னைக்கு/)) return addDays(today, 2);
@@ -160,6 +171,12 @@ export function parseMessage(text: string, today = todayIST()): Understanding {
   // Order matters: safety first, then the things that change the shipment.
   if (has(text, STOP)) return { intent: 'stop' };
   if (has(text, ABUSE)) return { intent: 'abuse' };
+  // Cut out "don't cancel" and read what is left: often a new day, sometimes nothing.
+  const kept = text.replace(KEEP, ' ');
+  if (kept !== text) {
+    const other = parseMessage(kept, today);
+    return ['unclear', 'no', 'yes', 'greeting', 'thanks'].includes(other.intent) ? { intent: 'keep' } : other;
+  }
   if (has(text, DISCOUNT)) {
     // "Refund, or can I cancel?" asks two things: refuse the refund, still offer the cancel.
     const rest = text.replace(new RegExp(DISCOUNT, 'gi'), ' ');

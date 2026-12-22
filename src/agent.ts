@@ -161,6 +161,7 @@ export class Agent {
       return this.reply(c, say('abuse', lang), out);
     }
     if (u.intent === 'discount') return this.reply(c, c.done ? say('noOffer', lang, statusText(c.done, lang)) : say('noPromise', lang), out);
+    if (u.intent === 'keep') return this.keep(c, out);
     if (u.intent === 'offtopic') return this.reply(c, say('redirect', lang, this.nextStep(c)), out);
     // Questions and greetings change nothing: answer and stay where we are.
     if (u.intent === 'greeting') return this.reply(c, say('sure', lang, this.nextStep(c)), out);
@@ -220,6 +221,19 @@ export class Agent {
       return this.reply(c, say('handoff', lang), out);
     }
     return this.reply(c, say('askAgain', lang, this.nextStep(c)), out);
+  }
+
+  // The customer does not want it cancelled: drop a pending cancel and carry on.
+  private keep(c: Conversation, out: string[]): void {
+    if (c.done?.type === 'rto') {
+      this.handOff(c, 'customer wants a cancelled delivery back');
+      return this.reply(c, say('handoff', c.lang), out);
+    }
+    if (c.pending?.type === 'rto') {
+      c.pending = undefined; c.state = c.done ? 'resolved' : 'open';
+    }
+    const next = c.pending || c.done ? this.nextStep(c) : nudge(c.ndr, c.lang);
+    this.reply(c, say('sure', c.lang, next), out);
   }
 
   private propose(c: Conversation, action: Action, out: string[]): void {

@@ -39,7 +39,8 @@ export type Topic = 'name' | 'phone' | 'address' | 'sender' | 'time' | 'hour' | 
 export interface Understanding {
   intent: 'stop' | 'abuse' | 'discount' | 'rto' | 'prepaid' | 'address' | 'schedule'
         | 'yes' | 'no' | 'offtopic' | 'unclear'
-        | 'question' | 'greeting' | 'thanks' | 'change_address';
+        | 'question' | 'greeting' | 'thanks' | 'change_address'
+        | 'keep';        // "do not cancel"
   topics?: Topic[];       // questions in the message; can come together with a request
   lang?: Lang;
   date?: string;          // YYYY-MM-DD

@@ -243,3 +243,34 @@ test('refused parcel: a plain yes asks for the day, a plain no offers to cancel'
     assert.equal(writes.length, 0);
   }
 });
+
+const KEEP_IT = [
+  "please don't cancel", 'do not cancel my order', 'dont cancel it', 'I never want to cancel this', 'no need to cancel', 'please don’t return it',
+  'cancel mat karna', 'order cancel nahi karna hai', 'wapas mat bhejo', 'mat cancel karo', 'cancel na karein',
+  'रद्द मत करना', 'कैंसिल मत कीजिए', 'ऑर्डर रद्द नहीं करना है', 'वापस मत भेजो',
+  'ரத்து செய்ய வேண்டாம்', 'ரத்து செய்யாதீர்கள்', 'கேன்சல் பண்ணாதீங்க', 'திருப்பி அனுப்ப வேண்டாம்',
+];
+
+test('"do not cancel" is never read as a cancel, in four languages', () => {
+  for (const text of KEEP_IT) assert.equal(parseMessage(text, '2026-12-22').intent, 'keep', text);
+  const withDay = ["please don't cancel, deliver it tomorrow evening", 'cancel mat karna, kal shaam ko bhej do',
+    'रद्द मत करना, कल शाम को भेजिए', 'ரத்து செய்ய வேண்டாம், நாளை மாலை அனுப்புங்கள்'];
+  for (const text of withDay) {
+    const u = parseMessage(text, '2026-12-22');
+    assert.deepEqual([u.intent, u.date, u.slot], ['schedule', '2026-12-23', 'evening'], text);
+  }
+  for (const text of ['cancel it', "I don't want it, cancel", "don't deliver, cancel the order", 'nahi chahiye, cancel karo', 'मुझे नहीं चाहिए, रद्द करो', 'ஆர்டரை ரத்து செய்யுங்கள்'])
+    assert.equal(parseMessage(text).intent, 'rto', text);
+});
+
+test('"do not cancel" withdraws a pending cancel and returns nothing', async () => {
+  for (const reason of ['CUSTOMER_NOT_REACHABLE', 'CUSTOMER_REFUSED'] as const) {
+    const { agent, ndr, writes } = setup(reason);
+    const { conversation } = await agent.start('k', ndr);
+    await agent.handle(conversation.id, 'cancel my order');
+    const reply = (await agent.handle(conversation.id, "no, don't cancel")).join(' ');
+    assert.doesNotMatch(reply, /Shall I cancel|रद्द कर दूँ|Cancel kar doon/);
+    await agent.handle(conversation.id, 'yes');
+    assert.equal(writes.some((w) => w.type === 'rto'), false, reason);
+  }
+});
