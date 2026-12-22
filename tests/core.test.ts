@@ -160,7 +160,7 @@ test('questions in four languages get the matching fact', () => {
   for (const [text, topic] of cases) assert.equal(parseMessage(text).topic, topic, text);
   for (const text of ['I want to change my date of delivery', 'delivery ka time badalna hai', 'डिलीवरी की तारीख बदलनी है', 'டெலிவரி நேரத்தை மாற்ற வேண்டும்'])
     assert.equal(parseMessage(text).intent, 'schedule', text);
-  for (const text of ['aap log kaunsi company se ho', 'kitna paisa dena padega', 'delivery ka din badalna hai'])
+  for (const text of ['aap log kaunsi company se ho', 'kitna paisa dena padega', 'delivery ka din badalna hai', 'parsoo sham ko'])
     assert.equal(detectLang(text, 'en'), 'hinglish', text);
   assert.equal(parseMessage('I will be available on 24th evening', '2026-12-22').date, '2026-12-24');
   assert.equal(parseMessage('12 MG Road, near City Mall, pincode 560038').line1, '12 MG Road');

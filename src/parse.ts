@@ -6,7 +6,7 @@ import { addDays, todayIST } from './dates.ts';
 export function detectLang(text: string, current: Lang): Lang {
   if (/[\u0B80-\u0BFF]/.test(text)) return 'ta';
   if (/[\u0900-\u097F]/.test(text)) return 'hi';
-  if (/\b(hai|hain|nahi|nahin|haan|kal|parso|karo|kya|bhej|mein|mai|main|maine|aaj|chahiye|theek|toh|lunga|pe|ke|aap|aapke|aapka|kaun|kaunsi|kaunsa|ghar|pata|kitna|kitne|paisa|paise|dena|padega|badalna|badal|kab|kahan|mera|meri|hoga|hogi|subah|shaam|dopahar|wala)\b/i.test(text)) return 'hinglish';
+  if (/\b(hai|hain|nahi|nahin|haan|kal|parso|karo|kya|bhej|mein|mai|main|maine|aaj|chahiye|theek|toh|lunga|pe|ke|aap|aapke|aapka|kaun|kaunsi|kaunsa|ghar|pata|kitna|kitne|paisa|paise|dena|padega|badalna|badal|kab|kahan|mera|meri|hoga|hogi|subah|subha|shaam|sham|dopahar|wala)\b/i.test(fixTypos(text))) return 'hinglish';
   // "ok" or a bare pincode says nothing about language, so keep what we had.
   if (text.trim().split(/\s+/).length < 3) return current;
   return 'en';
