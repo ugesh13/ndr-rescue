@@ -3,6 +3,8 @@
 <title>Dellivery NDR Rescue</title>
 <meta name="description" content="Messages customers after a failed delivery, agrees a new day or address, and updates the courier's system.">
 <!-- How this page works is explained in docs/landing-page.md -->
+<link rel="preload" href="/site/film/001.webp" as="image" media="(min-width:761px)">
+<link rel="preload" href="/site/film/small/001.webp" as="image" media="(max-width:760px)">
 <link rel="preload" href="/site/anek-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 @font-face{font-family:Anek;src:url(/site/anek-latin.woff2) format('woff2');font-weight:100 800;font-stretch:75% 125%;font-display:swap}
@@ -16,17 +18,14 @@ a{color:inherit}
 button{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--signal);outline-offset:3px}
 
-/* ---------- Behind everything: the 3D scene, and the film on top of it ---------- */
-#scene,#film{position:fixed;inset:0;width:100%;height:100%;height:100lvh}
-#scene{opacity:0;transition:opacity 1s}
-.scene-ready #scene{opacity:1}
-#film{opacity:0;transition:opacity .5s;object-fit:cover;object-position:60% 50%;pointer-events:none}
-.film-on #film{opacity:1}
-#label{position:fixed;left:max(20px,50% - 620px);bottom:18px;padding:3px 12px;border-radius:14px;background:rgba(16,28,38,.72);color:#fff;font-size:15px;opacity:0;transition:opacity .5s;pointer-events:none}
-.film-on #label{opacity:1}
+/* ---------- Behind everything: the film. Its first picture shows until the script takes over. ---------- */
+#film{position:fixed;inset:0;width:100%;height:100%;height:100lvh;object-fit:cover;object-position:35% 50%;background:url(/site/film/001.webp) 35% 50%/cover no-repeat}
+/* A veil of fog on the left, so the text stays easy to read. */
+body::before{content:"";position:fixed;z-index:1;inset:0;background:linear-gradient(90deg,rgba(221,229,234,.86),rgba(221,229,234,.5) 32%,rgba(221,229,234,0) 58%);pointer-events:none}
+#label{position:fixed;z-index:3;right:20px;bottom:18px;padding:3px 12px;border-radius:14px;background:rgba(16,28,38,.72);color:#fff;font-size:15px;pointer-events:none}
 
 /* ---------- Glass ---------- */
-.glass{border:1px solid rgba(255,255,255,.9);border-radius:30px;background:rgba(255,255,255,.5);-webkit-backdrop-filter:blur(20px) saturate(1.3);backdrop-filter:blur(20px) saturate(1.3);box-shadow:0 20px 60px rgba(16,28,38,.12)}
+.glass{border:1px solid rgba(255,255,255,.9);border-radius:30px;background:rgba(255,255,255,.62);-webkit-backdrop-filter:blur(20px) saturate(1.3);backdrop-filter:blur(20px) saturate(1.3);box-shadow:0 20px 60px rgba(16,28,38,.12)}
 
 header{position:fixed;z-index:5;top:14px;left:50%;transform:translateX(-50%);width:min(1240px,100% - 28px);display:flex;align-items:center;gap:6px;padding:7px 7px 7px 22px}
 header b{margin-right:auto;font-weight:750;font-stretch:88%;font-size:20px}
@@ -43,14 +42,13 @@ header a.go:hover{background:var(--signal);color:var(--ink)}
 button:disabled{cursor:progress!important;opacity:.6}
 
 /* ---------- Sections ---------- */
-main{position:relative}
+main{position:relative;z-index:2}
 section{width:min(1240px,100% - 40px);margin:auto;min-height:130vh;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:100px 0}
-section.right{align-items:flex-end}
-.panel{width:min(560px,100%);padding:clamp(24px,3.4vw,42px)}
-h2{font-size:clamp(38px,4.6vw,66px)}
+.panel{width:min(500px,100%);padding:clamp(24px,2.8vw,38px)}
+h2{font-size:clamp(38px,4.2vw,60px)}
 .panel>p{margin-top:16px;max-width:50ch}
 .hero{min-height:100svh}
-.hero h1{font-size:clamp(54px,8.4vw,136px);max-width:5.2em}
+.hero h1{font-size:clamp(54px,7.4vw,118px);max-width:5.2em}
 .hero p{margin-top:26px;max-width:42ch;font-size:clamp(18px,1.5vw,21px)}
 .note{min-height:1.5em;font-size:16px}
 
@@ -59,11 +57,9 @@ h2{font-size:clamp(38px,4.6vw,66px)}
 .reasons span{margin-left:auto;font-size:17px;font-weight:500;font-stretch:100%}
 .reasons button:hover,.reasons button:focus-visible{font-stretch:116%;background:var(--signal)}
 
-/* ---------- The film: four short steps, each on screen for one screen height ---------- */
-.steps{display:block;min-height:0;padding:0}
-.step{min-height:135vh;display:flex;align-items:center}
-.step .panel{width:min(430px,100%)}
-.step h2{font-size:clamp(34px,3.6vw,52px)}
+/* ---------- The four steps of the story ---------- */
+.step .panel{width:min(410px,100%)}
+.step h2{font-size:clamp(34px,3.4vw,50px)}
 
 .langs{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 18px}
 .langs button{padding:8px 17px;border:1px solid rgba(16,28,38,.28);border-radius:22px;background:none;cursor:pointer;line-height:1.4;transition:background-color .2s,transform .25s var(--spring)}
@@ -80,67 +76,66 @@ h2{font-size:clamp(38px,4.6vw,66px)}
 .rules dt{font-weight:700;font-size:20px;line-height:1.25}
 .rules dd{margin:2px 0 0}
 .end{min-height:110vh}
-.end h2{font-size:clamp(52px,8.4vw,128px);max-width:5em}
+.end h2{font-size:clamp(50px,6.6vw,104px);max-width:5em}
 .end>p{margin-top:22px;max-width:40ch;font-size:20px}
-footer{position:relative;width:min(1240px,100% - 40px);margin:auto;padding:0 0 30px;font-size:16px;color:var(--soft)}
+footer{position:relative;z-index:2;padding:16px max(20px,50% - 620px);background:var(--fog);font-size:16px;color:var(--soft)}
 
 @media(max-width:760px){
   header{padding-left:18px}
   header a:not(.go){display:none}
-  section{min-height:120vh;padding:46vh 0 40px;justify-content:flex-start}
-  .hero{min-height:100svh;padding:0 0 34px;justify-content:flex-end}
-  .steps{padding:0}
-  /* Phones use tall pictures. They sit under the header and fade out behind the caption. */
-  #film{top:56px;height:150vw;max-height:78lvh;object-position:50% 0;-webkit-mask-image:linear-gradient(transparent,#000 9%,#000 80%,transparent);mask-image:linear-gradient(transparent,#000 9%,#000 80%,transparent)}
-  .film-on #scene{opacity:0}
-  #label{left:20px;top:min(150vw,78lvh);bottom:auto}
-  .step{min-height:112vh;align-items:flex-end;padding-bottom:30px}
-  /* While the film plays, one caption at a time stays at the bottom, so it never covers the courier. */
-  .film-on .step .panel{position:fixed;left:20px;right:20px;bottom:20px;width:auto;opacity:0;transition:opacity .3s}
-  .film-on .step.now .panel{opacity:1}
-  .end{padding-top:52vh}
-  .hero h1{font-size:46px}
+  /* Phones: the film stays in the top half and the text scrolls up underneath it, so nothing ever covers the courier. */
+  #film{z-index:2;height:calc(44svh + 56px);padding-top:56px;object-position:50% 0;background:url(/site/film/small/001.webp) 50% 0/cover no-repeat content-box var(--fog)}
+  body::before{display:none}
+  #label{right:auto;left:14px;top:calc(44svh + 16px);bottom:auto}
+  main,footer{z-index:1}
+  section{min-height:86svh;padding:calc(44svh + 76px) 0 24px;justify-content:flex-start}
+  .hero{min-height:100svh}
+  .end{min-height:100svh}
+  .hero p{margin-top:14px;line-height:1.4}
+  .actions{margin-top:18px;gap:10px}
+  .btn{padding:12px 20px}
+  .hero h1{font-size:42px}
   .reasons button:hover{font-stretch:92%}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style></head><body>
 
-<canvas id="scene" aria-hidden="true"></canvas>
 <canvas id="film" aria-hidden="true"></canvas>
 <p id="label">AI-generated film</p>
 <header class="glass"><b>NDR Rescue</b><a href="#why">How it works</a><a class="go" href="/ops">Ops console</a></header>
 
 <main>
-  <section class="hero" data-pose="stuck">
+  <section class="hero" data-film="0">
     <h1>A missed delivery, fixed in one chat.</h1>
     <p>When a courier can't deliver, NDR Rescue messages the customer, agrees a new day or address, and updates the courier's system.</p>
     <div class="actions"><a class="btn" href="/ops">Open the ops console</a><button class="btn light" data-chat="CUSTOMER_NOT_REACHABLE">Start a test chat</button></div>
     <p class="note" role="status"></p>
   </section>
 
-  <section class="right" id="why" data-pose="reasons">
+  <section id="why" data-film=".09">
     <div class="panel glass">
       <h2>Five reasons a parcel gets stuck</h2>
       <p>Counted from the 2,000 failed deliveries in the pilot data. Pick one to start a test chat as that customer.</p>
       <ul class="reasons">
-        <li><button data-shard="0" data-chat="CUSTOMER_NOT_REACHABLE">Nobody answered<span>757</span></button></li>
-        <li><button data-shard="1" data-chat="ADDRESS_ISSUE">The address was wrong<span>462</span></button></li>
-        <li><button data-shard="2" data-chat="FUTURE_DELIVERY_REQUESTED">They wanted another day<span>270</span></button></li>
-        <li><button data-shard="3" data-chat="CUSTOMER_REFUSED">They refused it<span>266</span></button></li>
-        <li><button data-shard="4" data-chat="COD_NOT_READY">The cash wasn't ready<span>245</span></button></li>
+        <li><button data-chat="CUSTOMER_NOT_REACHABLE">Nobody answered<span>757</span></button></li>
+        <li><button data-chat="ADDRESS_ISSUE">The address was wrong<span>462</span></button></li>
+        <li><button data-chat="FUTURE_DELIVERY_REQUESTED">They wanted another day<span>270</span></button></li>
+        <li><button data-chat="CUSTOMER_REFUSED">They refused it<span>266</span></button></li>
+        <li><button data-chat="COD_NOT_READY">The cash wasn't ready<span>245</span></button></li>
       </ul>
       <p class="note" role="status"></p>
     </div>
   </section>
 
-  <section class="steps" id="steps" data-pose="film">
-    <div class="step"><div class="panel glass"><h2>The courier leaves with the parcel</h2><p>The delivery is marked as failed, and that reaches NDR Rescue.</p></div></div>
-    <div class="step"><div class="panel glass"><h2>The customer gets a message</h2><p>It says what went wrong and asks for a day and a time that suits them.</p></div></div>
-    <div class="step"><div class="panel glass"><h2>They say yes, and it's booked</h2><p>The plan is repeated back first. Nothing is written to the courier's system without that yes.</p></div></div>
-    <div class="step"><div class="panel glass"><h2>This time, it's delivered</h2><p>The courier has the new day, time or address in the same system they already use.</p></div></div>
+  <section class="step" data-film=".14">
+    <div class="panel glass"><h2>The courier leaves with the parcel</h2><p>The delivery is marked as failed, and that reaches NDR Rescue.</p></div>
   </section>
 
-  <section data-pose="languages">
+  <section class="step" data-film=".29">
+    <div class="panel glass"><h2>The customer gets a message</h2><p>It says what went wrong and asks for a day and a time that suits them.</p></div>
+  </section>
+
+  <section data-film=".46">
     <div class="panel glass">
       <h2>It writes the way they do</h2>
       <p>English, Hinglish, Hindi or Tamil. Reply in another one and it switches with you.</p>
@@ -149,7 +144,11 @@ footer{position:relative;width:min(1240px,100% - 40px);margin:auto;padding:0 0 3
     </div>
   </section>
 
-  <section class="right" data-pose="person">
+  <section class="step" data-film=".62">
+    <div class="panel glass"><h2>They say yes, and it's booked</h2><p>The plan is repeated back first. Nothing is written to the courier's system without that yes.</p></div>
+  </section>
+
+  <section data-film=".8">
     <div class="panel glass">
       <h2>When it's stuck, a person steps in</h2>
       <p>Chats the agent can't finish are marked for the ops team, who can read everything, take over, reply and hand it back.</p>
@@ -161,7 +160,11 @@ footer{position:relative;width:min(1240px,100% - 40px);margin:auto;padding:0 0 3
     </div>
   </section>
 
-  <section class="end" data-pose="end">
+  <section class="step" data-film=".95">
+    <div class="panel glass"><h2>This time, it's delivered</h2><p>The courier has the new day, time or address in the same system they already use.</p></div>
+  </section>
+
+  <section class="end" data-film="1">
     <h2>Try it from both sides.</h2>
     <p>Answer as the customer, then open the console and see what the ops team sees.</p>
     <div class="actions"><button class="btn" data-chat="CUSTOMER_NOT_REACHABLE">Start a test chat</button><a class="btn light" href="/ops">Open the ops console</a></div>
@@ -171,7 +174,6 @@ footer{position:relative;width:min(1240px,100% - 40px);margin:auto;padding:0 0 3
 <footer>A demo built for India AI Open. It uses a test courier system, not real parcels. The courier film is AI-generated.</footer>
 
 <script src="/site/lenis.min.js"></script>
-<script type="module" src="/site/scene.min.js"></script>
 <script>
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -179,47 +181,66 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // ---------- Smooth scrolling (Lenis library) ----------
 if (!calm && window.Lenis) new Lenis({ autoRaf: true, anchors: true });
 
-// ---------- The film: scrolling picks which picture of the film to show ----------
+// ---------- The film: scrolling moves it forwards and backwards ----------
 // Phones get a smaller set: half as many pictures, cropped tall so the courier stays in view.
 const phone = matchMedia('(max-width:760px)').matches;
-const FRAMES = phone ? 79 : 158, FOLDER = phone ? '/site/film/small/' : '/site/film/';
-const film = $('#film'), pen = film.getContext('2d'), steps = $('#steps');
-const pictures = [];     // pictures that have finished loading
-let shown = -1, loading = false;
+const FRAMES = phone ? 102 : 203, FOLDER = phone ? '/site/film/small/' : '/site/film/';
+const film = $('#film'), pen = film.getContext('2d'), sections = $$('[data-film]');
+const pictures = [];              // pictures that have finished loading
+let place = 0, moving = false;    // place: where the film is now, such as 41.3 = between pictures 41 and 42
+
+// Where the film should be. data-film says how far through the film each section is when it is
+// in the middle of the screen (0 = start, 1 = end). Between two sections we take the point between.
+function wanted() {
+  const middle = innerHeight / 2;
+  const marks = sections.map((s) => { const r = s.getBoundingClientRect(); return { y: r.top + r.height / 2, at: Number(s.dataset.film) }; });
+  const next = marks.findIndex((m) => m.y > middle);
+  if (next === 0) return 0;
+  if (next < 0) return FRAMES - 1;
+  const a = marks[next - 1], b = marks[next];
+  return (a.at + (b.at - a.at) * (middle - a.y) / (b.y - a.y)) * (FRAMES - 1);
+}
+
+// Draws one picture, then the next one see-through on top. That hides the steps between pictures.
+function paint() {
+  let i = Math.floor(place);
+  const between = pictures[i] && pictures[i + 1] ? place - i : 0;
+  while (i > 0 && !pictures[i]) i--;                 // not loaded yet: use the nearest earlier one
+  if (!pictures[i]) return;
+  if (film.width !== pictures[i].width) { film.width = pictures[i].width; film.height = pictures[i].height; }
+  pen.globalAlpha = 1;
+  pen.drawImage(pictures[i], 0, 0);
+  if (between) { pen.globalAlpha = between; pen.drawImage(pictures[i + 1], 0, 0); }
+}
+
+// Runs on every screen refresh while the film is catching up with the scroll, then stops.
+function follow() {
+  const goal = Math.round(wanted());                 // always come to rest on one sharp picture
+  place += (goal - place) * (calm ? 1 : .16);
+  if (Math.abs(goal - place) < .02) place = goal;
+  paint();
+  if (place === goal) moving = false; else requestAnimationFrame(follow);
+}
+function wake() { if (!moving) { moving = true; requestAnimationFrame(follow); } }
+addEventListener('scroll', wake, { passive: true });
+addEventListener('resize', wake);
 
 // Loads every 8th picture first, then fills the gaps, so scrolling works early on slow phones.
-// If the visitor has data saver on, it stops after one still for each caption.
+// If the visitor has data saver on, it loads only one still for each section.
 async function loadFilm() {
-  loading = true;
   const order = [];
-  if (navigator.connection?.saveData) order.push(...[0, .4, .65, 1].map((part) => Math.round(part * (FRAMES - 1))));
+  if (navigator.connection?.saveData) order.push(...sections.map((s) => Math.floor(s.dataset.film * (FRAMES - 1))));
   else for (const gap of [8, 4, 2, 1]) for (let i = 0; i < FRAMES; i += gap) if (!order.includes(i)) order.push(i);
   const worker = async () => {
     while (order.length) {
       const i = order.shift(), img = new Image();
       img.src = `${FOLDER}${String(i + 1).padStart(3, '0')}.webp`;
-      try { await img.decode(); pictures[i] = img; if (i === 0 || i === shown) { shown = -1; showFilm(); } } catch { /* a missing picture is skipped */ }
+      try { await img.decode(); pictures[i] = img; wake(); } catch { /* a missing picture is skipped */ }
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
 }
-
-function showFilm() {
-  const r = steps.getBoundingClientRect();
-  if (!loading && r.top < innerHeight * 1.7) loadFilm();
-  const on = r.top < innerHeight * .5 && r.bottom > innerHeight * .5 && pictures[0];
-  document.body.classList.toggle('film-on', Boolean(on));
-  const progress = Math.min(1, Math.max(0, (innerHeight * .5 - r.top) / r.height));
-  $$('.step').forEach((s, n) => s.classList.toggle('now', n === Math.min(3, Math.floor(progress * 4))));
-  let i = Math.round(progress * (FRAMES - 1));
-  while (i > 0 && !pictures[i]) i--;                 // not loaded yet: use the nearest earlier one
-  if (!pictures[i] || i === shown) return;
-  shown = i;
-  if (film.width !== pictures[i].width) { film.width = pictures[i].width; film.height = pictures[i].height; }
-  pen.drawImage(pictures[i], 0, 0);
-}
-addEventListener('scroll', showFilm, { passive: true });
-showFilm();
+loadFilm();
 
 // ---------- Example chat: the agent's lines are its real templates from src/replies.ts ----------
 const CHATS = {
