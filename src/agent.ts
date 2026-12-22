@@ -97,7 +97,9 @@ export class Agent {
     const awaitingAddress = c.partial.wantsAddress || c.partial.line1 !== undefined || c.partial.pincode !== undefined
       || (c.ndr.reason_code === 'ADDRESS_ISSUE' && c.state === 'open' && !c.done);
     if (looksLikeAddress(text) || (awaitingAddress && !looksLikeQuestion(text))) return rules;
-    return (await llmUnderstand(text, known, c)) ?? rules;
+    const fromModel = await llmUnderstand(text, known, c);
+    // Model down or too slow: a question still gets an honest "I will pass it on".
+    return fromModel ?? (looksLikeQuestion(text) ? { intent: 'question', topics: ['other'] } : rules);
   }
 
   // Puts the conversation in the ops queue. The flag stays until a human takes over.
@@ -163,8 +165,8 @@ export class Agent {
     // Questions and greetings change nothing: answer and stay where we are.
     if (u.intent === 'greeting') return this.reply(c, say('sure', lang, this.nextStep(c)), out);
     if (u.intent === 'thanks') return this.reply(c, say('welcome', lang, c.done && !c.pending ? '' : this.afterAnswer(c)).trim(), out);
-    // "Which days can you come?" asks for the choices; it does not pick one.
-    if (u.intent === 'question' || (u.intent === 'schedule' && !u.date && !u.slot && u.topics?.includes('options'))) {
+    // "Which days can you come?" or "can my neighbour take it?" asks something; it does not pick a day.
+    if (u.intent === 'question' || (u.intent === 'schedule' && !u.date && !u.slot && u.topics?.length)) {
       const topics: Topic[] = u.topics?.length ? u.topics : ['other'];
       const facts = await this.answerAll(c, topics);
       // Once something is booked, "who are you?" needs only the fact, not the booking again.

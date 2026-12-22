@@ -248,6 +248,11 @@ export function answer(topic: Topic, ndr: Ndr, shipment: { address: Ndr['address
       hi: `हम ${days} को सुबह, दोपहर या शाम में डिलीवरी कर सकते हैं।`,
       hinglish: `Hum ${days} ko subah, dopahar ya shaam mein deliver kar sakte hain.`,
       ta: `${days} ஆகிய நாட்களில் காலை, மதியம் அல்லது மாலை டெலிவரி செய்யலாம்.` },
+    hour: {
+      en: 'I can book a morning, afternoon or evening slot, but not an exact hour.',
+      hi: 'मैं सुबह, दोपहर या शाम का समय तय कर सकता हूँ, पर सटीक घंटा नहीं बता सकता।',
+      hinglish: 'Main subah, dopahar ya shaam ka slot book kar sakta hoon, par exact time nahi bata sakta.',
+      ta: 'காலை, மதியம் அல்லது மாலை நேரத்தைப் பதிவு செய்யலாம், ஆனால் சரியான மணி நேரம் சொல்ல முடியாது.' },
     refund: { en: say('noOffer', 'en').trim(), hi: say('noOffer', 'hi').trim(), hinglish: say('noOffer', 'hinglish').trim(), ta: say('noOffer', 'ta').trim() },
     bot: {
       en: 'I am an automated assistant from Dellivery. If you want a person, just say so.',

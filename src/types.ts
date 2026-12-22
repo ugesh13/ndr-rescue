@@ -31,7 +31,7 @@ export type Action =
   | { type: 'opt_out' };
 
 // What a customer can ask about. 'private' = things we must not share, 'other' = we have no answer.
-export type Topic = 'name' | 'phone' | 'address' | 'sender' | 'time' | 'options' | 'amount' | 'items' | 'tracking'
+export type Topic = 'name' | 'phone' | 'address' | 'sender' | 'time' | 'hour' | 'options' | 'amount' | 'items' | 'tracking'
   | 'reason' | 'summary' | 'refund' | 'bot' | 'private' | 'human' | 'other';
 
 // What we understood from one customer message.

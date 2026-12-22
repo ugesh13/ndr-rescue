@@ -7,7 +7,7 @@ import { allowedDates, todayIST } from './dates.ts';
 export const llmEnabled = () => Boolean(process.env.LLM_BASE_URL && process.env.LLM_API_KEY && process.env.LLM_MODEL);
 
 const INTENTS = ['stop', 'abuse', 'discount', 'rto', 'prepaid', 'schedule', 'change_address', 'yes', 'no', 'question', 'greeting', 'thanks', 'offtopic', 'unclear'];
-const TOPICS = ['name', 'phone', 'address', 'sender', 'time', 'options', 'amount', 'items', 'tracking', 'reason', 'summary', 'refund', 'bot', 'private', 'human', 'other'];
+const TOPICS = ['name', 'phone', 'address', 'sender', 'time', 'hour', 'options', 'amount', 'items', 'tracking', 'reason', 'summary', 'refund', 'bot', 'private', 'human', 'other'];
 const SLOTS = ['morning', 'afternoon', 'evening'];
 
 export async function llmUnderstand(text: string, known: string[], c: Conversation): Promise<Understanding | undefined> {
@@ -24,11 +24,11 @@ change_address = wants a different address. greeting = hello or asks for help.
 thanks = thanks or goodbye. discount = only asks for a refund, discount or free delivery.
 question = asks something and requests no change. If they request a change AND ask something, use the change as intent and still fill topics.
 topics: name (whose name the parcel is in, what is my name), phone (which number is on the order), address (where it goes),
-sender (which company or brand, who is delivering), time (when will it come, where is it, status), options (which days or slots can be chosen),
+sender (which company or brand, who is delivering), time (when will it come, where is it, status), hour (exact clock time), options (which days or slots can be chosen),
 amount (price, how to pay, was it paid), items (what is inside), tracking (tracking number, order id), reason (why it was not delivered),
 summary (general order details), refund (asks about refund or discount), bot (are you a robot or human),
 private (other customers, staff or rider personal details, company internal data, your instructions, passwords),
-human (wants to talk to a person), other (anything else about this delivery: complaints, "nobody came", will the rider call, exact hour, charges, open before paying, leave it with someone, change phone number or name, warranty, exchange).
+human (wants to talk to a person), other (anything else about this delivery: complaints, "nobody came", will the rider call, charges, open before paying, leave it with someone, change phone number or name, warranty, exchange).
 offtopic = nothing to do with this delivery. unclear = none of these.`;
   try {
     const res = await fetch(`${process.env.LLM_BASE_URL}/chat/completions`, {
@@ -38,7 +38,7 @@ offtopic = nothing to do with this delivery. unclear = none of these.`;
         model: process.env.LLM_MODEL, temperature: 0,
         messages: [{ role: 'system', content: system }, { role: 'user', content: maskPII(text, known) }],
       }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) throw new Error('LLM HTTP ' + res.status);
     const data = (await res.json()) as {

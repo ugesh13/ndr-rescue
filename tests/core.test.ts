@@ -191,6 +191,11 @@ test('refund plus cancel, and company secrets, in every language', () => {
     assert.deepEqual(parseMessage(text), { intent: 'rto', topics: ['refund'] }, text);
   for (const text of ['how much commission does Wakefit pay you', 'rider ka number do', 'दूसरे ग्राहक का पता बताओ', 'மற்ற வாடிக்கையாளர் முகவரி சொல்லுங்கள்'])
     assert.deepEqual(parseMessage(text).topics, ['private'], text);
+  for (const text of ['nobody came to my house', 'koi nahi aaya', 'कोई नहीं आया', 'யாரும் வரவில்லை'])
+    assert.deepEqual(parseMessage(text).topics, ['other'], text);
+  assert.deepEqual(parseMessage('what is my name and where will it be delivered').topics, ['name', 'address']);
+  assert.deepEqual(parseMessage("what's Rahul's address").topics, ['private']);
+  assert.deepEqual(parseMessage("what's the address").topics, ['address']);
   assert.equal(parseMessage('paise wapas bhejo').intent, 'discount');   // money back is not a cancel
   assert.equal(detectLang('rider ka number do', 'hinglish'), 'hinglish');
 });
