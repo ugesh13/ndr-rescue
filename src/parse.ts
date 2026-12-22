@@ -58,7 +58,10 @@ const has = (text: string, re: RegExp) => re.test(text);
 
 // \b only works for Latin letters, so Hindi and Tamil words are matched without it.
 const STOP = /^\s*(stop|unsubscribe|opt[\s-]?out|band karo|stop bhejna band karo|message band karo|बंद करो|रोको|நிறுத்து|நிறுத்துங்கள்)\s*[.!।]*\s*$|\b(stop (messaging|texting|sending)|do not (message|text|contact)|don't (message|text|contact)|message mat (karo|bhejo))\b|मैसेज मत|செய்தி அனுப்ப வேண்டாம்/i;
-const ABUSE = /\b(idiots?|useless|stupid|worst|go to hell|wasting my time|shut up|scam|fraud|pagal|bekaar|bekar|bakwas|dimaag mat|chutiya|bc|mc)\b|बेकार|पागल|बकवास|परेशान मत|பயனற்ற|தொல்லை|முட்டாள்/i;
+const ABUSE = /\b(idiots?|useless|stupid|worst|go to hell|wasting my time|shut up|scam|fraud|pagal|bekaar|bekar|bakwas|dimaag mat|chutiya)\b|\b(bc|mc)\b(?!\s*-?\s*(\d|road|rd\b|street|nagar|colony|lane|marg|block|layout|garden))|बेकार|पागल|बकवास|परेशान मत|பயனற்ற|தொல்லை|முட்டாள்/i;
+// "Is this a scam?" is a worried customer, not an angry one: tell them who we are.
+const DOUBT = /\b(scam|fraud)\b|फ्रॉड|स्कैम|धोखा|மோசடி|ஸ்கேம்/gi;
+const ASKING = /\?|^\s*(is|are|how|could|can)\b|\b(kya|to nahi|toh nahi|genuine|real)\b|क्या|तो नहीं/i;
 const DISCOUNT = /\b(discounts?|refunds?|cashback|coupon|offer do|free delivery|paise wapas|money back|compensation)\b|छूट|रिफंड|रिफ़ंड|पैसे वापस|डिस्काउंट|தள்ளுபடி|ரீஃபண்ட்|ரிஃபண்ட்|ரீபண்ட்|பணத்தைத் திருப்பி/i;
 const RTO = /\b(never ordered|didn'?t order|did not order|not ordered|cancel|don'?t want|do not want|not interested|return it|send it back|nahi chahiye|nahin chahiye|order hi nahi|wapas (le|bhej))\b|ऑर्डर नहीं|रद्द|कैंसिल|कैंसल|नहीं चाहिए|वापस ले|ஆர்டர் செய்யவில்லை|ரத்து|கேன்சல்|வேண்டாம்|திருப்பி/i;
 const PREPAID = /\b(online|upi|prepaid|gpay|google pay|phonepe|paytm|payment link|pay now|by card)\b|ऑनलाइन|ஆன்லைனில்|ஆன்லைன்/i;
@@ -182,6 +185,11 @@ export function parseAddress(text: string): Pick<Understanding, 'line1' | 'landm
 export function parseMessage(text: string, today = todayIST()): Understanding {
   // Order matters: safety first, then the things that change the shipment.
   if (has(text, STOP)) return { intent: 'stop' };
+  const calm = text.replace(DOUBT, ' ');
+  if (calm !== text && ASKING.test(text) && !has(calm, ABUSE)) {
+    const date = parseDate(text, today), slot = parseSlot(text);
+    return { ...(date && slot ? { intent: 'schedule' as const, date, slot } : { intent: 'question' as const }), topics: ['sender'] };
+  }
   if (has(text, ABUSE)) return { intent: 'abuse' };
   // Cut out "don't cancel" and read what is left: often a new day, sometimes nothing.
   const kept = text.replace(KEEP, ' ');

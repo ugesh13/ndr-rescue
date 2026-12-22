@@ -411,3 +411,15 @@ test('a change of landmark or city only is still written to the TMS', async () =
   assert.equal(await tms.write('N1', 'A1', { type: 'address_update', address }), 'already_done');
   assert.equal(posts, 4);
 });
+
+test('road names and honest doubts are not abuse', () => {
+  for (const text of ['Door 4, MC Road, near Bus Depot, 600021', 'BC-12, Sector 4, 201301', '17, BC Nagar, 560046'])
+    assert.equal(parseMessage(text).intent, 'address', text);
+  for (const text of ['come to MC road tomorrow evening', 'MC Road pe kal aana', 'BC block mein dena', 'एमसी नहीं, MC Road', 'MC Road, நாளை வாங்க'])
+    assert.notEqual(parseMessage(text).intent, 'abuse', text);
+  const doubts = ['is this a scam? how do I know you are genuine', 'are you sure this is not fraud', 'is this fraud or real',
+    'yeh fraud to nahi hai?', 'kya ye scam hai', 'क्या यह धोखा है?', 'यह फ्रॉड तो नहीं है', 'இது மோசடியா?', 'இது scam ஆ?'];
+  for (const text of doubts) assert.deepEqual([parseMessage(text).intent, parseMessage(text).topics], ['question', ['sender']], text);
+  for (const text of ['this is a scam', 'total fraud company', 'tu mc hai', 'bc pareshan kar diya', 'you are useless'])
+    assert.equal(parseMessage(text).intent, 'abuse', text);
+});
