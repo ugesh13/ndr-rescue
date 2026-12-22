@@ -111,6 +111,18 @@ const KEEP = new RegExp([
   'திருப்பி\\s*(?:அனுப்ப\\s*(?:வேண்டாம்|வேணாம்|கூடாது)|அனுப்பாதீர்கள்|அனுப்பாதீங்க)',
 ].join('|'), 'gi');
 
+// "Not tomorrow" names the one day we must NOT book. English puts "not" before the day,
+// Hindi, Hinglish and Tamil put it after.
+const EN_DAY = '(?:day after tomorrow|tomorrow|today|sunday|monday|tuesday|wednesday|thursday|friday|saturday)';
+const EN_SLOT = '(?:\\s+(?:in the )?(?:morning|afternoon|evening|night))?';
+const NOT_DAY = new RegExp([
+  `(?<!why )\\b(?:not(?: at)?(?: home)?(?: available)?(?: there)?|(?:won['’]?t|will not|can['’]?t|cannot) (?:be (?:home|there|available|in)|do|make it)|(?:(?:do not|don['’]?t) (?:want(?: it)?|send(?: it)?|deliver(?: it)?|come))|(?:nobody|no one|no ?body)(?: is| will be)?(?: at)? home|(?:away|busy|out))(?: on| the)? ${EN_DAY}${EN_SLOT}\\b`,
+  `\\b${EN_DAY}${EN_SLOT} (?:(?:is |i am |i['’]m |i will be )?(?:not (?:possible|good|ok|okay|convenient|working|available|home|at home|there)|away|busy|out of)|(?:i )?(?:won['’]?t|will not|can['’]?t|cannot|doesn['’]?t|does not)(?: be (?:home|there|available)| work))\\b`,
+  '\\b(?:aaj|kal|parso)(?: (?:subah|dopahar|shaam|sham))?(?: ko)?(?: main)?(?: ghar (?:par|pe))?(?: koi)? (?:nahi|nahin|mat)\\b(?!\\s*aay)(?: (?:aana|bhejo|bhejna|hoon|hun|rahunga|rahungi|hai))*',
+  '(?:आज|कल|परसों)(?:\\s*(?:सुबह|दोपहर|शाम))?(?:\\s*को)?(?:\\s*मैं)?(?:\\s*घर\\s*(?:पर|पे))?(?:\\s*कोई)?\\s*(?:नहीं|मत)(?!\\s*आय)(?:\\s*(?:आना|आइए|आइये|भेजो|भेजिए|हूँ|रहूँगा|रहूँगी|है))*',
+  '(?:இன்று|இன்னைக்கு|நாளை மறுநாள்|நாளைக்கு|நாளை)(?!\\s*மறுநாள்)(?:\\s*(?:காலை|மதியம்|மாலை))?(?:\\s*நான்)?(?:\\s*வீட்டில்)?\\s*(?:வேண்டாம்|வேணாம்|இல்லை|இருக்க மாட்டேன்|முடியாது)',
+].join('|'), 'gi');
+
 export function parseDate(text: string, today = todayIST()): string | undefined {
   const t = text.toLowerCase();
   if (has(t, /\bday ?after\b|\bparson?\b|परसों|நாளை மறுநாள்|நாளான்னைக்கு/)) return addDays(today, 2);
@@ -176,6 +188,14 @@ export function parseMessage(text: string, today = todayIST()): Understanding {
   if (kept !== text) {
     const other = parseMessage(kept, today);
     return ['unclear', 'no', 'yes', 'greeting', 'thanks'].includes(other.intent) ? { intent: 'keep' } : other;
+  }
+  // Cut out the rejected day and read what is left. With nothing left, ask which day.
+  const notDays = text.match(NOT_DAY)?.map((m) => parseDate(m, today)).filter((d): d is string => Boolean(d));
+  if (notDays?.length) {
+    const left = text.replace(NOT_DAY, ' ');
+    const other = parseMessage(left, today);
+    const nothing = ['unclear', 'no', 'yes', 'greeting', 'thanks', 'offtopic'].includes(other.intent);
+    return { ...(nothing ? { intent: 'schedule' as const, slot: parseSlot(left) } : other), notDates: notDays };
   }
   if (has(text, DISCOUNT)) {
     // "Refund, or can I cancel?" asks two things: refuse the refund, still offer the cancel.

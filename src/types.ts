@@ -45,6 +45,7 @@ export interface Understanding {
   lang?: Lang;
   date?: string;          // YYYY-MM-DD
   slot?: Slot;
+  notDates?: string[];    // days the customer ruled out
   line1?: string;
   landmark?: string;
   pincode?: string;

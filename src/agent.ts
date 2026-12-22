@@ -248,7 +248,8 @@ export class Agent {
 
   private collectSlot(c: Conversation, u: Understanding, out: string[]): void {
     const prev = c.pending?.type === 'reattempt' ? c.pending : c.partial;
-    const date = u.date ?? prev.date;
+    // A day chosen earlier is forgotten if the customer now rules it out.
+    const date = u.date ?? (prev.date && !u.notDates?.includes(prev.date) ? prev.date : undefined);
     const slot = u.slot ?? prev.slot;
     const options = allowedDates().map((d) => formatDate(d, c.lang)).join(', ');
     c.pending = undefined; c.state = 'open';

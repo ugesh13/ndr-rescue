@@ -306,3 +306,41 @@ test('the timer contacts a new failed delivery, which the TMS lists on its LAST 
   assert.equal(await pollNewNdrs(deps, 'k'), 2);
   assert.ok(read.length <= 4, 'stays well inside the TMS rate limit');
 });
+
+test('a day the customer rejects is never booked, in four languages', () => {
+  const today = '2026-12-22';
+  const other: [string, string][] = [
+    ['not tomorrow, make it Thursday morning', '2026-12-24'], ['today is not possible, tomorrow', '2026-12-23'],
+    ["don't deliver today, send it tomorrow", '2026-12-23'], ["I don't want it today, Friday please", '2026-12-25'],
+    ["tomorrow won't work, day after tomorrow", '2026-12-24'], ['I was not home today, come tomorrow', '2026-12-23'],
+    ['aaj nahi, kal bhejna', '2026-12-23'], ['kal nahi, parso aana', '2026-12-24'],
+    ['आज नहीं, कल भेजिए', '2026-12-23'], ['कल नहीं, परसों आइए', '2026-12-24'],
+    ['இன்று வேண்டாம், நாளை அனுப்புங்கள்', '2026-12-23'], ['நாளை வேண்டாம், நாளை மறுநாள் வாங்க', '2026-12-24'],
+  ];
+  for (const [text, date] of other) {
+    const u = parseMessage(text, today);
+    assert.deepEqual([u.intent, u.date], ['schedule', date], text);
+  }
+  const none = ["I won't be home today", 'not tomorrow please', 'I am not available tomorrow evening', 'nobody is home today',
+    'aaj ghar pe nahi hoon', 'kal mat aana', 'आज घर पर कोई नहीं है', 'कल मत आइए', 'இன்று வீட்டில் இருக்க மாட்டேன்', 'நாளை வேண்டாம்'];
+  for (const text of none) {
+    const u = parseMessage(text, today);
+    assert.deepEqual([u.intent, u.date], ['schedule', undefined], text);
+  }
+  assert.equal(parseMessage('why not tomorrow', today).notDates, undefined);
+  assert.equal(parseMessage('no, tomorrow', today).date, '2026-12-23');
+  assert.deepEqual(parseMessage('कल कोई नहीं आया', today).topics, ['other']);
+});
+
+test('rejecting the day already proposed drops it', async () => {
+  const { agent, ndr, writes } = setup('CUSTOMER_NOT_REACHABLE');
+  const day = addDays(todayIST(), 1);
+  const phrase = isSunday(day) ? 'day after tomorrow evening' : 'tomorrow evening';
+  const rejected = isSunday(day) ? 'not day after tomorrow' : 'not tomorrow';
+  const { conversation } = await agent.start('k', ndr);
+  await agent.handle(conversation.id, phrase);
+  const [reply] = await agent.handle(conversation.id, rejected);
+  assert.match(reply, /Which day|किस दिन/);
+  await agent.handle(conversation.id, 'yes');
+  assert.equal(writes.length, 0);
+});
