@@ -125,7 +125,7 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     return json({ brand: c.ndr.brand, state: c.state, messages: c.messages });
   }
 
-  if (path.startsWith('/api/ops/') || path === '/' || path === '/ops') checkOps(req, env);
+  if (path.startsWith('/api/ops/') || path === '/ops') checkOps(req, env);
 
   if (req.method === 'GET' && path === '/api/ops/conversations') {
     const all = await app(env).store.recent();
@@ -164,8 +164,9 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
 
   // Pages from the public/ folder.
   if (req.method === 'GET' && (path === '/' || path === '/ops' || path === '/chat')) {
-    return env.ASSETS.fetch(new Request(new URL(path === '/chat' ? '/chat' : '/ops', url)));
+    return env.ASSETS.fetch(new Request(new URL(path === '/' ? '/landing' : path, url)));
   }
+  if (req.method === 'GET' && path.startsWith('/site/')) return env.ASSETS.fetch(req);   // font and scroll library
   throw new HttpError(404, 'Not found');
 }
 
