@@ -5,6 +5,7 @@ import { TmsClient, TmsError } from './tms.ts';
 import { SupabaseStore } from './store.ts';
 import { Agent } from './agent.ts';
 import { metrics } from './metrics.ts';
+import { pollNewNdrs } from './poll.ts';
 import { log, maskPhone } from './mask.ts';
 import type { Conversation, Ndr } from './types.ts';
 
@@ -63,14 +64,13 @@ async function startByAwb({ tmsFor, agent }: App, apiKey: string, awb: string, o
   return agent.start(apiKey, ndr, options);
 }
 
-// Contacts NDRs on one page of the open list that have no conversation yet.
-// One page per call keeps us inside the TMS rate limit and the Worker's request limit.
-async function contactPage({ store, tmsFor, agent }: App, key: string, page: number, limit: number, maxAgeMs = Infinity) {
+// The console's "pull" button: contacts NDRs on one page of the open list that have no
+// conversation yet. The timer uses pollNewNdrs (poll.ts) instead.
+async function contactPage({ store, tmsFor, agent }: App, key: string, page: number, limit: number) {
   const { data } = await tmsFor(key).listNdrPage(page);
   let started = 0;
   for (const ndr of data) {
     if (started >= limit) break;
-    if (Date.now() - Date.parse(ndr.attempted_at) > maxAgeMs) continue;
     if ((await store.findByAwb(key, ndr.awb))?.ndr.ndr_id === ndr.ndr_id) continue;
     await agent.start(key, ndr);
     started++;
@@ -192,10 +192,10 @@ export default {
     for (const c of await a.store.waitingForReply(new Date(Date.now() - wait).toISOString(), 4)) {
       await a.agent.remind(c.id, wait).catch((e) => log('reminder.error', { error: String(e) }));
     }
-    // Polling backs up the webhook, which the TMS team says drops events. One page a minute.
+    // Polling backs up the webhook, which the TMS team says drops events. Every second minute.
     const minute = Math.floor(event.scheduledTime / 60_000);
     if (env.TMS_API_KEY && minute % 2 === 0) {
-      await contactPage(a, env.TMS_API_KEY, ((minute / 2) % 40) + 1, 2, 60 * 60_000).catch((e) => log('poll.error', { error: String(e) }));
+      await pollNewNdrs(a, env.TMS_API_KEY).catch((e) => log('poll.error', { error: String(e) }));
     }
   },
 };

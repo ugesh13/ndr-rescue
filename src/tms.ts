@@ -77,7 +77,7 @@ export class TmsClient {
     return r.data[0];
   }
 
-  async listNdrPage(page: number, perPage = 50): Promise<{ data: Ndr[]; next_page: number | null }> {
+  async listNdrPage(page: number, perPage = 50): Promise<{ data: Ndr[]; next_page: number | null; total: number; per_page: number }> {
     return this.request('GET', `/v1/ndr?status=open&page=${page}&per_page=${perPage}`);
   }
 

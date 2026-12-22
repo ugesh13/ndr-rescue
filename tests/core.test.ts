@@ -6,6 +6,7 @@ import { MemoryStore } from '../src/store.ts';
 import { maskPII } from '../src/mask.ts';
 import { detectLang, fixTypos, parseMessage } from '../src/parse.ts';
 import { addDays, isSunday, todayIST } from '../src/dates.ts';
+import { pollNewNdrs } from '../src/poll.ts';
 import type { Action, Ndr } from '../src/types.ts';
 
 console.log = () => {};
@@ -284,4 +285,24 @@ test('a day followed by "afternoon" is not read as "day after"', () => {
     ['day after tomorrow afternoon', '2026-12-24'], ['the day after, in the afternoon', '2026-12-24'], ['dayafter tomorrow', '2026-12-24'],
   ];
   for (const [text, date] of cases) assert.equal(parseMessage(text, today).date, date, text);
+});
+
+test('the timer contacts a new failed delivery, which the TMS lists on its LAST page', async () => {
+  const { agent, ndr } = setup('CUSTOMER_NOT_REACHABLE');
+  const old = new Date(Date.now() - 3 * 86_400_000).toISOString();
+  const make = (i: number, at: string): Ndr => ({ ...ndr, ndr_id: 'N' + i, awb: 'A' + i, attempted_at: at });
+  // 2,000 old events fill pages 1 to 40. New ones are added at the end: 2 here, plus 1 on page 40.
+  const all = Array.from({ length: 1999 }, (_, i) => make(i, old));
+  const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  all.push(make(5001, at(9)), make(5002, at(6)), make(5003, at(3)));
+  const read: number[] = [];
+  const tms = { listNdrPage: async (page: number) => {
+    read.push(page);
+    return { data: all.slice((page - 1) * 50, page * 50), next_page: page * 50 < all.length ? page + 1 : null, total: all.length, per_page: 50, page };
+  } } as unknown as TmsClient;
+  const store = new MemoryStore();
+  const deps = { store, agent, tmsFor: () => tms };
+  // The new ones are found on every run: oldest first, two per run.
+  assert.equal(await pollNewNdrs(deps, 'k'), 2);
+  assert.ok(read.length <= 4, 'stays well inside the TMS rate limit');
 });
