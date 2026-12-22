@@ -432,3 +432,19 @@ test('the discovery note stays within two pages and keeps its metrics', () => {
   for (const must of ['31%', 'below 24%', 'above 70%', 'under 2 hours', 'under 30 minutes', 'Rs 10', '## Users', '## Scope', '## Not in scope', '## Risks'])
     assert.ok(note.includes(must), must);
 });
+
+test('weekdays, "in N days" and casual yes are understood in four languages', () => {
+  const today = '2026-12-22';   // a Tuesday
+  const dates: [string, string][] = [
+    ['शुक्रवार शाम को आना', '2026-12-25'], ['गुरुवार सुबह', '2026-12-24'], ['बुधवार दोपहर', '2026-12-23'], ['सोमवार शाम', '2026-12-28'],
+    ['வியாழக்கிழமை காலை', '2026-12-24'], ['வெள்ளிக்கிழமை மாலை', '2026-12-25'], ['புதன்கிழமை', '2026-12-23'], ['திங்கட்கிழமை காலை', '2026-12-28'],
+    ['shukrawar shaam ko', '2026-12-25'], ['budhwar subah', '2026-12-23'], ['guruvar dopahar', '2026-12-24'],
+    ['2 din baad dopahar mein', '2026-12-24'], ['do din baad', '2026-12-24'], ['3 दिन बाद', '2026-12-25'], ['दो दिन बाद शाम', '2026-12-24'],
+    ['after 2 days', '2026-12-24'], ['in two days evening', '2026-12-24'], ['2 நாள் கழித்து', '2026-12-24'], ['இரண்டு நாள் கழித்து மாலை', '2026-12-24'],
+  ];
+  for (const [text, date] of dates) assert.deepEqual([parseMessage(text, today).intent, parseMessage(text, today).date], ['schedule', date], text);
+  for (const text of ['ஆமா சரிதான்', 'ஆமா', 'சரிதான்', 'hnji', 'hanji', 'haan ji', 'ji haan', 'हांजी', 'जी हाँ', 'yup', 'yes yes'])
+    assert.equal(parseMessage(text, today).intent, 'yes', text);
+  for (const text of ['शुक्रवार नहीं', 'shukrawar nahi', 'வெள்ளிக்கிழமை வேண்டாம்'])
+    assert.equal(parseMessage(text, today).date, undefined, text);
+});

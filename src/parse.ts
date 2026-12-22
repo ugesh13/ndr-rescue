@@ -100,8 +100,21 @@ const RESCHEDULE = /\bre-?schedul|\b(change|postpone|shift|move)\b[^.?!]*\b(date
 const CHANGE_ADDRESS = /\b(change|update|wrong|new|different)\b[^.?!]*\baddress\b|\baddress\b[^.?!]*\b(change|badal\w*|galat|wrong)|पता[^।?]*(बदल|गलत)|முகவரி[^.?]*(மாற்ற|தவறு)/i;
 const GREETING = /^\s*(hi+|hello+|hey|hai|namaste|namaskar|good (morning|afternoon|evening)|(i )?(need|want) (a |some )?help|help( me)?|madad|नमस्ते|मदद|வணக்கம்|உதவி)[\s,.!?।]*(sir|madam|ji|chahiye)?[\s,.!?।]*$/i;
 const THANKS = /^\s*((ok(ay)?|great|good|super)[\s,.!]+)?(thanks?( you)?( so much| a lot)?|thank ?u|thx|ty|bye|shukriya|dhanya?vaa?d|धन्यवाद|शुक्रिया|நன்றி)[\s.!।]*$/i;
-const YES = /^\s*(yes|yeah|yep|y|ok|okay|sure|correct|confirm(ed)?|right|haan|han|ha|ji|sahi|theek|thik|हाँ|हां|जी|सही|ठीक|ஆம்|சரி|ஆமாம்)([\s,.!।]+(yes|correct|please|that'?s right|sahi|hai|theek|ji|है|सही|சரி))*[\s.!।]*$/i;
+const YES = /^\s*(yup|hnji|hanji|haanji|haan ji|ji haan|हांजी|हाँजी|ஆமா|சரிதான்|சரி தான்|yes|yeah|yep|y|ok|okay|sure|correct|confirm(ed)?|right|haan|han|ha|ji|sahi|theek|thik|हाँ|हां|जी|सही|ठीक|ஆம்|சரி|ஆமாம்)([\s,.!।]+(yes|correct|please|that'?s right|sahi|hai|theek|ji|है|सही|சரி|சரிதான்|हाँ|हां|haan))*[\s.!।]*$/i;
 const NO = /^\s*(no|nope|wrong|incorrect|nahi|nahin|galat|नहीं|गलत|இல்லை|தவறு)([\s,.!।]+(wrong|hai|है))*[\s.!।]*$/i;
+
+// Weekdays as customers type them, Sunday first. Hindi, Hinglish and Tamil are listed apart so the
+// "not that day" patterns below can reuse them.
+const HG_WEEKDAYS = ['raviwar|ravivar|itwar|itvar', 'somwar|somvar', 'mangalwar|mangalvar', 'budhwar|budhvar', 'guruwar|guruvar|veervar', 'shukrawar|shukravar|shukrwar', 'shaniwar|shanivar'];
+const HI_WEEKDAYS = ['रविवार|इतवार', 'सोमवार', 'मंगलवार', 'बुधवार', 'गुरुवार|बृहस्पतिवार|वीरवार', 'शुक्रवार', 'शनिवार'];
+const TA_WEEKDAYS = ['ஞாயிற்றுக்கிழமை|ஞாயிறு', 'திங்கட்கிழமை|திங்கள்', 'செவ்வாய்க்கிழமை|செவ்வாய்', 'புதன்கிழமை|புதன்', 'வியாழக்கிழமை|வியாழன்', 'வெள்ளிக்கிழமை|வெள்ளி கிழமை', 'சனிக்கிழமை|சனி கிழமை'];
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+  .map((en, i) => new RegExp(`${en}|\\b(?:${HG_WEEKDAYS[i]})\\b|${HI_WEEKDAYS[i]}|${TA_WEEKDAYS[i]}`));
+
+// "2 din baad", "दो दिन बाद", "in two days".
+const COUNT: Record<string, number> = { one: 1, two: 2, three: 3, ek: 1, do: 2, teen: 3, 'एक': 1, 'दो': 2, 'तीन': 3, 'ஒரு': 1, 'இரண்டு': 2, 'ரெண்டு': 2, 'மூன்று': 3 };
+const N = `(\\d|${Object.keys(COUNT).join('|')})`;
+const IN_DAYS = new RegExp(`\\b(?:in|after) ${N} days?\\b|(?<![\\d])${N}\\s*(?:din|दिन|நாள்)\\s*(?:ke |के )?(?:baad|bad|बाद|கழித்து)`);
 
 // "Don't cancel" contains "cancel" but means the opposite, so these phrases are read first.
 const KEEP = new RegExp([
@@ -121,9 +134,9 @@ const EN_SLOT = '(?:\\s+(?:in the )?(?:morning|afternoon|evening|night))?';
 const NOT_DAY = new RegExp([
   `(?<!why )\\b(?:not(?: at)?(?: home)?(?: available)?(?: there)?|(?:won['’]?t|will not|can['’]?t|cannot) (?:be (?:home|there|available|in)|do|make it)|(?:(?:do not|don['’]?t) (?:want(?: it)?|send(?: it)?|deliver(?: it)?|come))|(?:nobody|no one|no ?body)(?: is| will be)?(?: at)? home|(?:away|busy|out))(?: on| the)? ${EN_DAY}${EN_SLOT}\\b`,
   `\\b${EN_DAY}${EN_SLOT} (?:(?:is |i am |i['’]m |i will be )?(?:not (?:possible|good|ok|okay|convenient|working|available|home|at home|there)|away|busy|out of)|(?:i )?(?:won['’]?t|will not|can['’]?t|cannot|doesn['’]?t|does not)(?: be (?:home|there|available)| work))\\b`,
-  '\\b(?:aaj|kal|parso)(?: (?:subah|dopahar|shaam|sham))?(?: ko)?(?: main)?(?: ghar (?:par|pe))?(?: koi)? (?:nahi|nahin|mat)\\b(?!\\s*aay)(?: (?:aana|bhejo|bhejna|hoon|hun|rahunga|rahungi|hai))*',
-  '(?:आज|कल|परसों)(?:\\s*(?:सुबह|दोपहर|शाम))?(?:\\s*को)?(?:\\s*मैं)?(?:\\s*घर\\s*(?:पर|पे))?(?:\\s*कोई)?\\s*(?:नहीं|मत)(?!\\s*आय)(?:\\s*(?:आना|आइए|आइये|भेजो|भेजिए|हूँ|रहूँगा|रहूँगी|है))*',
-  '(?:இன்று|இன்னைக்கு|நாளை மறுநாள்|நாளைக்கு|நாளை)(?!\\s*மறுநாள்)(?:\\s*(?:காலை|மதியம்|மாலை))?(?:\\s*நான்)?(?:\\s*வீட்டில்)?\\s*(?:வேண்டாம்|வேணாம்|இல்லை|இருக்க மாட்டேன்|முடியாது)',
+  `\\b(?:aaj|kal|parso|${HG_WEEKDAYS.join('|')})(?: (?:subah|dopahar|shaam|sham))?(?: ko)?(?: main)?(?: ghar (?:par|pe))?(?: koi)? (?:nahi|nahin|mat)\\b(?!\\s*aay)(?: (?:aana|bhejo|bhejna|hoon|hun|rahunga|rahungi|hai))*`,
+  `(?:आज|कल|परसों|${HI_WEEKDAYS.join('|')})(?:\\s*(?:सुबह|दोपहर|शाम))?(?:\\s*को)?(?:\\s*मैं)?(?:\\s*घर\\s*(?:पर|पे))?(?:\\s*कोई)?\\s*(?:नहीं|मत)(?!\\s*आय)(?:\\s*(?:आना|आइए|आइये|भेजो|भेजिए|हूँ|रहूँगा|रहूँगी|है))*`,
+  `(?:${TA_WEEKDAYS.join('|')}|இன்று|இன்னைக்கு|நாளை மறுநாள்|நாளைக்கு|நாளை)(?!\\s*மறுநாள்)(?:\\s*(?:காலை|மதியம்|மாலை))?(?:\\s*நான்)?(?:\\s*வீட்டில்)?\\s*(?:வேண்டாம்|வேணாம்|இல்லை|இருக்க மாட்டேன்|முடியாது)`,
 ].join('|'), 'gi');
 
 export function parseDate(text: string, today = todayIST()): string | undefined {
@@ -131,8 +144,9 @@ export function parseDate(text: string, today = todayIST()): string | undefined 
   if (has(t, /\bday ?after\b|\bparson?\b|परसों|நாளை மறுநாள்|நாளான்னைக்கு/)) return addDays(today, 2);
   if (has(t, /\btomorrow\b|\btm+r+w?\b|\btom+\b|\b2mo?r+o?w?\b|\bkal\b|कल|நாளை/)) return addDays(today, 1);
   if (has(t, /\btoday\b|\baaj\b|आज|இன்று|இன்னைக்கு/)) return today;
-  const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-  const day = weekdays.findIndex((d) => t.includes(d));
+  const later = t.match(IN_DAYS);
+  if (later) { const n = later[1] ?? later[2]; return addDays(today, COUNT[n] ?? Number(n)); }
+  const day = WEEKDAYS.findIndex((d) => d.test(t));
   if (day >= 0) {
     const ahead = (day - new Date(today + 'T00:00:00Z').getUTCDay() + 7) % 7;
     return addDays(today, ahead);
