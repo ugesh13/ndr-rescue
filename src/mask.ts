@@ -13,6 +13,7 @@ export function maskPII(text: string, known: string[] = []): string {
     .replace(/\b\d{6}\b/g, '[PINCODE]')
     // house numbers like "B-17", "Flat 302", "Plot 9" and everything up to the next full stop
     .replace(/\b(flat|house|plot|door|shop|no\.?|h\.?no)\s*[-#:]?\s*\d+[^.।\n]*/gi, '[ADDRESS]')
+    .replace(/\b\d{1,4}\s+(?:[A-Za-z.]+\s+){0,3}(?:road|rd|street|nagar|colony|lane|marg)\b[^.।\n\x22]*/gi, '[ADDRESS]')
     .replace(/\b[A-Z]-\d+\b[^.।\n]*/g, '[ADDRESS]')
     .replace(/\b\d{1,4}[,/]\s*[A-Z\u0900-\u097F\u0B80-\u0BFF][^.।\n\x22]{4,}/g, '[ADDRESS]');
 }

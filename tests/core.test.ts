@@ -162,4 +162,7 @@ test('questions in four languages get the matching fact', () => {
     assert.equal(parseMessage(text).intent, 'schedule', text);
   for (const text of ['aap log kaunsi company se ho', 'kitna paisa dena padega', 'delivery ka din badalna hai'])
     assert.equal(detectLang(text, 'en'), 'hinglish', text);
+  assert.equal(parseMessage('I will be available on 24th evening', '2026-12-22').date, '2026-12-24');
+  assert.equal(parseMessage('12 MG Road, near City Mall, pincode 560038').line1, '12 MG Road');
+  assert.doesNotMatch(maskPII('I live at 12 MG Road'), /MG Road/);
 });

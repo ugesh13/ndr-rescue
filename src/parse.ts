@@ -48,6 +48,12 @@ export function parseDate(text: string, today = todayIST()): string | undefined 
     const ahead = (day - new Date(today + 'T00:00:00Z').getUTCDay() + 7) % 7;
     return addDays(today, ahead);
   }
+  // "24th", "24 Dec", "24 tarikh". "2nd floor" or "5th cross" is an address, not a date.
+  const m = t.match(/(?<![\d/])(\d{1,2})(?:st|nd|rd|th)\b(?!\s*(?:floor|main|cross|stage|phase|block|sector|lane|street))|(?<![\d/])(\d{1,2})\s*(?=dec|jan|tarikh|tareekh|तारीख|தேதி)/);
+  if (m) {
+    const wanted = Number(m[1] ?? m[2]);
+    for (let n = 0; n <= 40; n++) if (Number(addDays(today, n).slice(8)) === wanted) return addDays(today, n);
+  }
   return undefined;
 }
 
@@ -75,7 +81,7 @@ export function parseAddress(text: string): Pick<Understanding, 'line1' | 'landm
   if (landmark) out.landmark = landmark[1].replace(/\d{6}/, '').trim() || undefined;
 
   // Line 1 = the text with the intro sentence, landmark and pincode cut off.
-  const start = text.search(/\b(flat|house|plot|door|shop|h\.?no|no\.)\s*[-#:]?\s*\d+|\b[A-Z]-\d+\b|(?<!\d)\d{1,4}[,/]/i);
+  const start = text.search(/\b(flat|house|plot|door|shop|h\.?no|no\.)\s*[-#:]?\s*\d+|\b[A-Z]-\d+\b|(?<!\d)\d{1,4}[,/]|(?<!\d)\d{1,4}\s+(?:[a-z.]+\s+){0,3}(?:road|rd|street|nagar|colony|lane|marg)\b/i);
   if (start >= 0) {
     let rest = text.slice(start);
     const cut = rest.search(new RegExp('\\bnear\\b|\\blandmark\\b|\\bopposite\\b|\\bbehind\\b|\\bnext to\\b|' + PIN_WORD + '|(?<!\\d)\\d{6}(?!\\d)', 'i'));
