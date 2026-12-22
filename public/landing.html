@@ -22,6 +22,8 @@ button{font:inherit;color:inherit}
 .scene-ready #scene{opacity:1}
 #film{opacity:0;transition:opacity .5s;object-fit:cover;object-position:60% 50%;pointer-events:none}
 .film-on #film{opacity:1}
+#label{position:fixed;left:max(20px,50% - 620px);bottom:18px;padding:3px 12px;border-radius:14px;background:rgba(16,28,38,.72);color:#fff;font-size:15px;opacity:0;transition:opacity .5s;pointer-events:none}
+.film-on #label{opacity:1}
 
 /* ---------- Glass ---------- */
 .glass{border:1px solid rgba(255,255,255,.9);border-radius:30px;background:rgba(255,255,255,.5);-webkit-backdrop-filter:blur(20px) saturate(1.3);backdrop-filter:blur(20px) saturate(1.3);box-shadow:0 20px 60px rgba(16,28,38,.12)}
@@ -88,7 +90,14 @@ footer{position:relative;width:min(1240px,100% - 40px);margin:auto;padding:0 0 3
   section{min-height:120vh;padding:46vh 0 40px;justify-content:flex-start}
   .hero{min-height:100svh;padding:0 0 34px;justify-content:flex-end}
   .steps{padding:0}
-  .step{align-items:flex-end;padding-bottom:30px}
+  /* Phones use tall pictures. They sit under the header and fade out behind the caption. */
+  #film{top:56px;height:150vw;max-height:78lvh;object-position:50% 0;-webkit-mask-image:linear-gradient(transparent,#000 9%,#000 80%,transparent);mask-image:linear-gradient(transparent,#000 9%,#000 80%,transparent)}
+  .film-on #scene{opacity:0}
+  #label{left:20px;top:min(150vw,78lvh);bottom:auto}
+  .step{min-height:112vh;align-items:flex-end;padding-bottom:30px}
+  /* While the film plays, one caption at a time stays at the bottom, so it never covers the courier. */
+  .film-on .step .panel{position:fixed;left:20px;right:20px;bottom:20px;width:auto;opacity:0;transition:opacity .3s}
+  .film-on .step.now .panel{opacity:1}
   .end{padding-top:52vh}
   .hero h1{font-size:46px}
   .reasons button:hover{font-stretch:92%}
@@ -98,6 +107,7 @@ footer{position:relative;width:min(1240px,100% - 40px);margin:auto;padding:0 0 3
 
 <canvas id="scene" aria-hidden="true"></canvas>
 <canvas id="film" aria-hidden="true"></canvas>
+<p id="label">AI-generated film</p>
 <header class="glass"><b>NDR Rescue</b><a href="#why">How it works</a><a class="go" href="/ops">Ops console</a></header>
 
 <main>
@@ -127,7 +137,7 @@ footer{position:relative;width:min(1240px,100% - 40px);margin:auto;padding:0 0 3
     <div class="step"><div class="panel glass"><h2>The courier leaves with the parcel</h2><p>The delivery is marked as failed, and that reaches NDR Rescue.</p></div></div>
     <div class="step"><div class="panel glass"><h2>The customer gets a message</h2><p>It says what went wrong and asks for a day and a time that suits them.</p></div></div>
     <div class="step"><div class="panel glass"><h2>They say yes, and it's booked</h2><p>The plan is repeated back first. Nothing is written to the courier's system without that yes.</p></div></div>
-    <div class="step"><div class="panel glass"><h2>The parcel goes out again</h2><p>The courier has the new day, time or address in the same system they already use.</p></div></div>
+    <div class="step"><div class="panel glass"><h2>This time, it's delivered</h2><p>The courier has the new day, time or address in the same system they already use.</p></div></div>
   </section>
 
   <section data-pose="languages">
@@ -158,7 +168,7 @@ footer{position:relative;width:min(1240px,100% - 40px);margin:auto;padding:0 0 3
     <p class="note" role="status"></p>
   </section>
 </main>
-<footer>A demo built for India AI Open. It uses a test courier system, not real parcels.<span id="credit" hidden> The courier film is AI-generated.</span></footer>
+<footer>A demo built for India AI Open. It uses a test courier system, not real parcels. The courier film is AI-generated.</footer>
 
 <script src="/site/lenis.min.js"></script>
 <script type="module" src="/site/scene.min.js"></script>
@@ -170,20 +180,24 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (!calm && window.Lenis) new Lenis({ autoRaf: true, anchors: true });
 
 // ---------- The film: scrolling picks which picture of the film to show ----------
-const FRAMES = 0;        // how many pictures are in /site/film/. 0 = no film yet, the 3D scene shows instead
+// Phones get a smaller set: half as many pictures, cropped tall so the courier stays in view.
+const phone = matchMedia('(max-width:760px)').matches;
+const FRAMES = phone ? 79 : 158, FOLDER = phone ? '/site/film/small/' : '/site/film/';
 const film = $('#film'), pen = film.getContext('2d'), steps = $('#steps');
 const pictures = [];     // pictures that have finished loading
 let shown = -1, loading = false;
 
 // Loads every 8th picture first, then fills the gaps, so scrolling works early on slow phones.
+// If the visitor has data saver on, it stops after one still for each caption.
 async function loadFilm() {
   loading = true;
   const order = [];
-  for (const gap of [8, 4, 2, 1]) for (let i = 0; i < FRAMES; i += gap) if (!order.includes(i)) order.push(i);
+  if (navigator.connection?.saveData) order.push(...[0, .4, .65, 1].map((part) => Math.round(part * (FRAMES - 1))));
+  else for (const gap of [8, 4, 2, 1]) for (let i = 0; i < FRAMES; i += gap) if (!order.includes(i)) order.push(i);
   const worker = async () => {
     while (order.length) {
       const i = order.shift(), img = new Image();
-      img.src = `/site/film/${String(i + 1).padStart(3, '0')}.webp`;
+      img.src = `${FOLDER}${String(i + 1).padStart(3, '0')}.webp`;
       try { await img.decode(); pictures[i] = img; if (i === 0 || i === shown) { shown = -1; showFilm(); } } catch { /* a missing picture is skipped */ }
     }
   };
@@ -191,12 +205,12 @@ async function loadFilm() {
 }
 
 function showFilm() {
-  if (!FRAMES) return;
   const r = steps.getBoundingClientRect();
-  if (!loading && r.top < innerHeight * 3) loadFilm();
+  if (!loading && r.top < innerHeight * 1.7) loadFilm();
   const on = r.top < innerHeight * .5 && r.bottom > innerHeight * .5 && pictures[0];
   document.body.classList.toggle('film-on', Boolean(on));
   const progress = Math.min(1, Math.max(0, (innerHeight * .5 - r.top) / r.height));
+  $$('.step').forEach((s, n) => s.classList.toggle('now', n === Math.min(3, Math.floor(progress * 4))));
   let i = Math.round(progress * (FRAMES - 1));
   while (i > 0 && !pictures[i]) i--;                 // not loaded yet: use the nearest earlier one
   if (!pictures[i] || i === shown) return;
@@ -204,7 +218,8 @@ function showFilm() {
   if (film.width !== pictures[i].width) { film.width = pictures[i].width; film.height = pictures[i].height; }
   pen.drawImage(pictures[i], 0, 0);
 }
-if (FRAMES) { $('#credit').hidden = false; addEventListener('scroll', showFilm, { passive: true }); showFilm(); }
+addEventListener('scroll', showFilm, { passive: true });
+showFilm();
 
 // ---------- Example chat: the agent's lines are its real templates from src/replies.ts ----------
 const CHATS = {
