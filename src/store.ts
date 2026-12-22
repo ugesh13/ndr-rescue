@@ -31,7 +31,7 @@ export class MemoryStore implements Store {
   async findByAwb(apiKey: string, awb: string) { return this.list().find((c) => c.apiKey === apiKey && c.ndr.awb === awb); }
   async recent(limit = 200) { return this.list().slice(0, limit); }
   async waitingForReply(olderThan: string, limit: number) {
-    return this.list().filter((c) => c.state === 'open' && !c.customerReplied && !c.takeover && c.lastActivityAt < olderThan).slice(0, limit);
+    return this.list().filter((c) => (c.state === 'open' || c.state === 'confirming') && !c.takeover && c.lastActivityAt < olderThan).slice(0, limit);
   }
   async optOut(apiKey: string, phone: string) { this.optOuts.add(tenantOf(apiKey) + phoneHash(phone)); }
   async isOptedOut(apiKey: string, phone: string) { return this.optOuts.has(tenantOf(apiKey) + phoneHash(phone)); }
@@ -84,7 +84,7 @@ export class SupabaseStore implements Store {
   }
   recent(limit = 200) { return this.select(`order=updated_at.desc&limit=${limit}`); }
   waitingForReply(olderThan: string, limit: number) {
-    return this.select(`data->>state=eq.open&data->>customerReplied=eq.false&data->>takeover=eq.false&updated_at=lt.${olderThan}&order=updated_at.asc&limit=${limit}`);
+    return this.select(`data->>state=in.(open,confirming)&data->>takeover=eq.false&updated_at=lt.${olderThan}&order=updated_at.asc&limit=${limit}`);
   }
   async optOut(apiKey: string, phone: string) {
     await this.call('POST', 'opt_outs', { tenant: tenantOf(apiKey), phone_hash: phoneHash(phone) }, 'resolution=ignore-duplicates,return=minimal');

@@ -73,6 +73,7 @@ export class Agent {
       if (!c) throw new Error('NOT_FOUND');
       c.messages.push({ from: 'customer', text, at: now() });
       c.customerReplied = true;
+      c.reminded = false; // a new reply starts a new quiet spell
       const out: string[] = [];
       try {
         // Opted out: never message again. Takeover: a human answers, we stay quiet.
@@ -336,16 +337,19 @@ export class Agent {
     }
   }
 
-  // Called by a timer: one reminder, then hand to the ops desk.
+  // Called by a timer for any unfinished chat that has gone quiet: one reminder, then the ops desk.
   remind(id: string, afterMs: number): Promise<void> {
     return this.store.lock(id, async () => {
       const c = await this.store.get(id);
-      if (!c || c.takeover || c.customerReplied || c.state !== 'open') return;
+      if (!c || c.takeover || (c.state !== 'open' && c.state !== 'confirming')) return;
       if (Date.now() - Date.parse(c.lastActivityAt) < afterMs) return;
-      if (!c.testRun && await this.store.isOptedOut(c.apiKey, c.ndr.customer.phone)) return;
-      if (!c.reminded) {
+      if (!c.testRun && await this.store.isOptedOut(c.apiKey, c.ndr.customer.phone)) {
+        // Marked and saved so it does not stay at the front of the reminder queue.
+        c.state = 'opted_out';
+        this.event(c, 'not_contacted', 'customer opted out');
+      } else if (!c.reminded) {
         c.reminded = true;
-        this.reply(c, say('reminder', c.lang, openingQuestion(c.ndr, c.lang)), []);
+        this.reply(c, say('reminder', c.lang, c.pending ? confirmText(c.pending, c.lang) : openingQuestion(c.ndr, c.lang)), []);
         this.event(c, 'reminder_sent');
       } else {
         this.handOff(c, 'no reply');

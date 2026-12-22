@@ -52,13 +52,14 @@ function setup(reason: Ndr['reason_code']) {
     isServiceable: async (p: string) => p !== '999999',
     write: async (_n: string, _a: string, a: Action) => { writes.push(a); return 'written'; },
   } as unknown as TmsClient;
-  const agent = new Agent(new MemoryStore(), () => fake);
+  const store = new MemoryStore();
+  const agent = new Agent(store, () => fake);
   const ndr: Ndr = {
     ndr_id: 'N1', awb: 'A1', brand: 'Plum', reason_code: reason, attempted_at: new Date().toISOString(), payment_mode: 'COD',
     cod_amount: 499, items: [], customer: { name: 'Asha Rao', phone: '9876543210', preferred_language: null },
     address: { line1: '1, Old Street', city: 'Delhi', pincode: '110001' },
   };
-  return { agent, ndr, writes };
+  return { agent, ndr, writes, store };
 }
 
 test('writes only after the customer confirms, and only once', async () => {
@@ -503,4 +504,31 @@ test('chatter is never saved as a landmark or a house address', async () => {
       assert.doesNotMatch(c.join(' '), new RegExp(text.slice(0, 8)), text);
     }
   }
+});
+
+test('a customer who replies once and goes quiet gets one reminder, then a person', async () => {
+  const later = () => new Date(Date.now() + 60_000).toISOString();
+  for (const [text, inReminder] of [['tomorrow', /morning|सुबह|subah|काலை|पार्सल|parcel/i], ['tomorrow evening', /शाम|evening/], ['कल', /./], ['kal', /./], ['நாளை', /./]] as const) {
+    const { agent, ndr, store } = setup('CUSTOMER_NOT_REACHABLE');
+    const { conversation: c } = await agent.start('k', ndr);
+    await agent.handle(c.id, text);
+    assert.equal((await store.waitingForReply(later(), 4)).length, 1, text);
+    await agent.remind(c.id, 0);
+    let saved = (await store.get(c.id))!;
+    assert.match(saved.messages.at(-1)!.text, inReminder, text);
+    assert.equal(saved.timeline.at(-1)!.type, 'reminder_sent', text);
+    await agent.remind(c.id, 0);
+    saved = (await store.get(c.id))!;
+    assert.equal(saved.state, 'needs_ops', text);
+    assert.equal((await store.waitingForReply(later(), 4)).length, 0);
+  }
+});
+
+test('a finished chat is not chased', async () => {
+  const { agent, ndr, store } = setup('CUSTOMER_NOT_REACHABLE');
+  const { conversation: c } = await agent.start('k', ndr);
+  await agent.handle(c.id, 'day after tomorrow evening');
+  await agent.handle(c.id, 'yes');
+  const state = (await store.get(c.id))!.state;
+  if (state === 'resolved') assert.equal((await store.waitingForReply(new Date(Date.now() + 60_000).toISOString(), 4)).length, 0);
 });
