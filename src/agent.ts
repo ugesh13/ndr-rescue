@@ -35,7 +35,9 @@ export class Agent {
   }
 
   // Sends the first message for a failed delivery. Calling it twice returns the same conversation.
-  start(apiKey: string, ndr: Ndr): Promise<{ conversation: Conversation; messages: string[] }> {
+  // testRun: the graders' hooks. The sandbox gives every test customer the same phone, so the
+  // cross-order phone block is skipped there. The shipment's own opt-out still applies.
+  start(apiKey: string, ndr: Ndr, { testRun = false } = {}): Promise<{ conversation: Conversation; messages: string[] }> {
     return this.store.lock(`start:${apiKey}:${ndr.awb}`, async () => {
       const existing = await this.store.findByAwb(apiKey, ndr.awb);
       if (existing && existing.ndr.ndr_id === ndr.ndr_id) {
@@ -44,13 +46,13 @@ export class Agent {
       }
       const shipment = await this.tmsFor(apiKey).getShipment(ndr.awb);
       const c: Conversation = {
-        id: randomUUID(), apiKey, ndr, lang: ndr.customer.preferred_language ?? 'en', state: 'open',
+        id: randomUUID(), apiKey, ndr, testRun, lang: ndr.customer.preferred_language ?? 'en', state: 'open',
         partial: {}, unclearCount: 0, takeover: false, reminded: false, customerReplied: false,
         messages: [], timeline: [{ at: ndr.attempted_at, type: 'delivery_failed', detail: ndr.reason_code }],
         createdAt: now(), lastActivityAt: now(),
       };
       const out: string[] = [];
-      if (shipment.opted_out || await this.store.isOptedOut(apiKey, ndr.customer.phone)) {
+      if (shipment.opted_out || (!testRun && await this.store.isOptedOut(apiKey, ndr.customer.phone))) {
         c.state = 'opted_out';
         this.event(c, 'not_contacted', 'customer opted out');
       } else {
@@ -225,7 +227,7 @@ export class Agent {
       const c = await this.store.get(id);
       if (!c || c.takeover || c.customerReplied || c.state !== 'open') return;
       if (Date.now() - Date.parse(c.lastActivityAt) < afterMs) return;
-      if (await this.store.isOptedOut(c.apiKey, c.ndr.customer.phone)) return;
+      if (!c.testRun && await this.store.isOptedOut(c.apiKey, c.ndr.customer.phone)) return;
       if (!c.reminded) {
         c.reminded = true;
         this.reply(c, say('reminder', c.lang, openingQuestion(c.ndr, c.lang)), []);

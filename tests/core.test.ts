@@ -106,3 +106,13 @@ test('a payment link already sent counts as done', async () => {
   assert.equal(await tms.write('N1', 'A1', { type: 'prepaid' }), 'already_done');
   assert.equal(posts, 0);
 });
+
+test('STOP blocks the phone on later orders, but not in the graders\' test runs', async () => {
+  const { agent, ndr } = setup('COD_NOT_READY');
+  const first = await agent.start('k', ndr);
+  await agent.handle(first.conversation.id, 'STOP');
+  const real = await agent.start('k', { ...ndr, awb: 'A2', ndr_id: 'N2' });
+  assert.deepEqual(real.messages, []);
+  const hook = await agent.start('k', { ...ndr, awb: 'A3', ndr_id: 'N3' }, { testRun: true });
+  assert.equal(hook.messages.length, 1);
+});

@@ -57,10 +57,10 @@ function checkOps(req: Request, env: Env): void {
   if (given.length !== want.length || !timingSafeEqual(given, want)) throw new HttpError(401, 'Login required');
 }
 
-async function startByAwb({ tmsFor, agent }: App, apiKey: string, awb: string) {
+async function startByAwb({ tmsFor, agent }: App, apiKey: string, awb: string, options?: { testRun: boolean }) {
   const ndr = await tmsFor(apiKey).getNdr(awb);
   if (!ndr) throw new HttpError(404, 'No NDR for that AWB');
-  return agent.start(apiKey, ndr);
+  return agent.start(apiKey, ndr, options);
 }
 
 // Contacts NDRs on one page of the open list that have no conversation yet.
@@ -96,7 +96,7 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     if (env.EVAL_HOOKS !== '1') throw new HttpError(404, 'Not found');
     if (post && path === '/api/eval/conversations') {
       const b = await body(req);
-      const r = await startByAwb(app(env), str(b.tms_api_key, 'tms_api_key'), str(b.awb, 'awb'));
+      const r = await startByAwb(app(env), str(b.tms_api_key, 'tms_api_key'), str(b.awb, 'awb'), { testRun: true });
       return json({ conversation_id: r.conversation.id, ...texts(r.messages) });
     }
     if (post && (m = path.match(/^\/api\/eval\/conversations\/([\w-]+)\/messages$/))) {

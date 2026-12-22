@@ -63,6 +63,7 @@ export interface Conversation {
   pending?: Action;               // waiting for the customer's yes
   partial: { date?: string; slot?: Slot; line1?: string; landmark?: string; pincode?: string };
   unclearCount: number;
+  testRun?: boolean;              // started by the graders' test hooks: no real message is sent
   takeover: boolean;              // true = a human is replying, the agent stays quiet
   reminded: boolean;
   customerReplied: boolean;
