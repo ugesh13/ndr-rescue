@@ -113,7 +113,7 @@ const KEEP = new RegExp([
 
 export function parseDate(text: string, today = todayIST()): string | undefined {
   const t = text.toLowerCase();
-  if (has(t, /day after( tomorrow)?|\bparson?\b|परसों|நாளை மறுநாள்|நாளான்னைக்கு/)) return addDays(today, 2);
+  if (has(t, /\bday ?after\b|\bparson?\b|परसों|நாளை மறுநாள்|நாளான்னைக்கு/)) return addDays(today, 2);
   if (has(t, /\btomorrow\b|\btm+r+w?\b|\btom+\b|\b2mo?r+o?w?\b|\bkal\b|कल|நாளை/)) return addDays(today, 1);
   if (has(t, /\btoday\b|\baaj\b|आज|இன்று|இன்னைக்கு/)) return today;
   const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];

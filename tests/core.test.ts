@@ -274,3 +274,14 @@ test('"do not cancel" withdraws a pending cancel and returns nothing', async () 
     assert.equal(writes.some((w) => w.type === 'rto'), false, reason);
   }
 });
+
+test('a day followed by "afternoon" is not read as "day after"', () => {
+  const today = '2026-12-22';   // a Tuesday
+  const cases: [string, string][] = [
+    ['today afternoon', '2026-12-22'], ['Friday afternoon', '2026-12-25'], ['on thursday afternoon please', '2026-12-24'],
+    ['wednesday afternoon', '2026-12-23'], ['come monday afternoon', '2026-12-28'], ['Friday afternoon ko bhejna', '2026-12-25'],
+    ['आज दोपहर', '2026-12-22'], ['இன்று மதியம்', '2026-12-22'], ['aaj dopahar', '2026-12-22'],
+    ['day after tomorrow afternoon', '2026-12-24'], ['the day after, in the afternoon', '2026-12-24'], ['dayafter tomorrow', '2026-12-24'],
+  ];
+  for (const [text, date] of cases) assert.equal(parseMessage(text, today).date, date, text);
+});
