@@ -17,8 +17,8 @@
 *{box-sizing:border-box}
 body{margin:0;height:100dvh;overflow:hidden;font-family:system-ui,sans-serif;color:var(--ink);background:#d3dde3}
 
-/* ---------- Background: a street map with the delivery route ---------- */
-#map{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
+/* ---------- Background: the same street map as the landing page, a little faded ---------- */
+#map{position:fixed;inset:0;z-index:-1;background:linear-gradient(rgba(228,237,242,.3),rgba(228,237,242,.3)),url(/site/map-day.svg) 82% 0/auto 1500px #e4edf2}
 
 /* ---------- Glass: see-through white + blur of whatever is behind ---------- */
 header,form,.m,#typing,#jump{
@@ -99,21 +99,7 @@ form:has(:disabled){opacity:.6}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style></head><body>
 
-<svg id="map" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-  <rect width="1200" height="800" fill="#d3dde3"/>
-  <path fill="#c3d3cc" d="M0 0h330l-60 210L0 250zM760 470l250-50 60 210-260 60zM420 690l190-40 40 150H400z"/>
-  <path fill="#b5cddb" d="M1200 0v330c-90 20-130-60-210-70s-120-90-90-150 60-80 50-110zM0 560c90-10 150 40 170 110s70 90 60 130H0z"/>
-  <g fill="none" stroke="#f4f7f9" stroke-linecap="round">
-    <path stroke-width="20" d="M-20 400C250 330 420 430 640 350S980 330 1220 420M380-20C350 200 470 420 400 820M800-20c-60 240 40 480-20 840"/>
-    <path stroke-width="9" d="M-20 150l420 60 400-80 420 60M-20 620l420-60 390 60 430-70M180-20l40 840M600-20l-20 840M1010-20l-20 840"/>
-  </g>
-  <g opacity=".5">
-  <path fill="none" stroke="#ff5a1f" stroke-width="6" stroke-linecap="round" stroke-dasharray="2 18" d="M210 595L395 562C440 450 415 330 396 212L604 172 590 366C700 325 740 330 797 345L1000 350"/>
-  <circle cx="210" cy="595" r="13" fill="#fff" stroke="#ff5a1f" stroke-width="8"/>
-  <path fill="#ff5a1f" d="M1000 352c-30-38-38-52-38-70a38 38 0 0176 0c0 18-8 32-38 70z"/>
-  <circle cx="1000" cy="281" r="14" fill="#fff"/>
-  </g>
-</svg>
+<div id="map" aria-hidden="true"></div>
 
 <header><h1 id="title">Delivery chat</h1><div id="status" role="status">Opening your chat…</div></header>
 <main id="log" aria-live="polite"><div id="typing" hidden aria-hidden="true"><i></i><i></i><i></i></div></main>
