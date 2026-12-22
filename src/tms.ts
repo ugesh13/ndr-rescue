@@ -116,7 +116,8 @@ export class TmsClient {
   private static alreadyApplied(s: Shipment, a: Action): boolean {
     switch (a.type) {
       case 'reattempt': return s.next_attempt?.date === a.date && s.next_attempt?.slot === a.slot;
-      case 'address_update': return s.address.line1 === a.address.line1 && s.address.pincode === a.address.pincode;
+      // Every part must match: a new landmark alone is still a change.
+      case 'address_update': return (['line1', 'landmark', 'city', 'pincode'] as const).every((k) => s.address[k] === a.address[k]);
       // The sandbox answers PREPAID_PENDING until the customer pays the link.
       case 'prepaid': return s.payment_mode.toUpperCase().startsWith('PREPAID');
       case 'rto': return s.status.startsWith('RTO');

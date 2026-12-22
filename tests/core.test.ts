@@ -395,3 +395,19 @@ test('the first name is hidden, and ordinary messages still reach the AI model',
   for (const line of [JSON.stringify({ at: '2026-12-22T13:21:03.219Z', conversation: '12345678-1234-4123-8123-446655440000', awb: 'DLVSC2D3354F' })])
     assert.equal(maskPII(line), line);
 });
+
+test('a change of landmark or city only is still written to the TMS', async () => {
+  const address = { line1: '8, Hill Street', landmark: 'Red Gate', city: 'Delhi', pincode: '110001' };
+  let posts = 0;
+  const tms = client(async (_url, init) => {
+    if (init!.method === 'POST') posts++;
+    return json(200, { ...shipment, address });
+  });
+  for (const landmark of ['Blue Gate', 'नीला गेट', 'நீல வாசல்']) {
+    assert.equal(await tms.write('N1', 'A1', { type: 'address_update', address: { ...address, landmark } }), 'written', landmark);
+  }
+  assert.equal(await tms.write('N1', 'A1', { type: 'address_update', address: { ...address, city: 'Noida' } }), 'written');
+  assert.equal(posts, 4);
+  assert.equal(await tms.write('N1', 'A1', { type: 'address_update', address }), 'already_done');
+  assert.equal(posts, 4);
+});
