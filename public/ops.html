@@ -1,32 +1,58 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NDR ops console</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#f6f7f9;color:#14181f;font-size:14px}
-header{padding:14px 20px;background:#0d1b2a;color:#fff;font-weight:600}
-main{padding:16px 20px;display:grid;gap:14px}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
-.card,.panel{background:#fff;border:1px solid #e3e6ea;border-radius:10px;padding:12px}
-.card b{display:block;font-size:22px}
-.bar{display:flex;flex-wrap:wrap;gap:8px}
-select,input,button{font:inherit;padding:7px 10px;border:1px solid #cbd1d8;border-radius:7px;background:#fff}
-button{cursor:pointer;background:#1f5eff;color:#fff;border-color:#1f5eff}
-.cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px}
-@media(max-width:850px){.cols{grid-template-columns:1fr}}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px;border-bottom:1px solid #eef0f3}
-tbody tr{cursor:pointer}tbody tr.on{background:#e8efff}
-.scroll{overflow:auto;max-height:65vh}
-.m{padding:7px 10px;border-radius:8px;background:#f0f2f5;margin:6px 0;white-space:pre-wrap}
-.customer{background:#dcf8c6;margin-left:40px}.ops{background:#ffe9c7}
-small{color:#68707c}
+@font-face{font-family:Anek;src:url(/site/anek-latin.woff2) format('woff2');font-weight:100 800;font-stretch:75% 125%;font-display:swap}
+:root{--ink:#10302b;--soft:#3f5f59;--teal:#075e54;--glass:rgba(255,255,255,.62)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font:500 15.5px/1.45 Anek,system-ui,sans-serif;color:var(--ink);background:linear-gradient(160deg,#f6d3a0,#d9e6c8 32%,#bfe0d2 60%,#9fcfd6) fixed}
+header,.card,.panel,.bar.tools{background:var(--glass);border:1px solid rgba(255,255,255,.85);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);box-shadow:0 6px 24px rgba(16,48,43,.09)}
+header{display:flex;align-items:center;gap:16px;margin:14px 20px 0;padding:10px 12px 10px 20px;border-radius:26px}
+header a,h1{white-space:nowrap}
+h1{margin:0 auto 0 0;font-size:21px;font-weight:750;font-stretch:88%}
+header a{padding:7px 15px;border-radius:18px;text-decoration:none;color:inherit;transition:background-color .2s}
+header a:hover{background:#fff}
+main{padding:14px 20px 20px;display:grid;gap:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.card{padding:13px 18px 9px;border-radius:20px;transition:transform .25s cubic-bezier(.2,1.3,.4,1),background-color .2s}
+.card:hover{transform:translateY(-4px);background:rgba(255,255,255,.85)}
+.card b{display:block;font-size:36px;font-weight:750;font-stretch:80%;line-height:1.15}
+.bar{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
+.bar.tools{padding:10px;border-radius:24px}
+.gap{margin-left:auto}
+select,input,button{font:inherit;color:inherit;min-height:42px;padding:6px 13px;border:1px solid rgba(16,48,43,.25);border-radius:14px;background:rgba(255,255,255,.75);transition:background-color .2s,transform .2s}
+select{max-width:176px}
+select:hover,input:hover{background:#fff}
+button{cursor:pointer;padding:6px 18px;font-weight:650;color:#fff;background:var(--teal);border-color:var(--teal)}
+button:hover{background:#0a7a6d;transform:translateY(-2px)}
+button:disabled{opacity:.6;cursor:progress;transform:none}
+:focus-visible{outline:3px solid #d9791a;outline-offset:2px}
+.cols{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;align-items:start}
+.panel{padding:8px 14px 14px;border-radius:24px}
+.scroll{overflow:auto;height:max(420px,100vh - 292px)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:10px;border-bottom:1px solid rgba(16,48,43,.1)}
+th{font-weight:700}
+tbody tr{cursor:pointer;transition:background-color .15s}
+tbody tr:hover{background:rgba(255,255,255,.75)}
+tbody tr.on{background:#fff}
+.pill{display:inline-block;padding:1px 11px;border-radius:12px;background:rgba(16,48,43,.09);white-space:nowrap}
+.pill.resolved{background:#bdebc6}.pill.needs_ops{background:#ffd08f}.pill.confirming{background:#cfe3fb}
+.m{padding:9px 13px;border-radius:16px 16px 16px 5px;background:rgba(255,255,255,.85);margin:8px 40px 8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.customer{background:#cbf7c4;margin:8px 0 8px 40px;border-radius:16px 16px 5px 16px}.ops{background:#ffe2b4}
+h3{font-size:21px;font-weight:700;font-stretch:88%;margin:12px 0}h4{margin:20px 0 6px;font-size:17px}
+#detail a{color:var(--teal);margin-right:16px}
+small{font-size:inherit;color:var(--soft)}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}.scroll{height:auto;max-height:70vh}.gap{margin-left:0}.tools>*{flex:1 1 140px;max-width:none}main{padding:12px}header{margin:12px 12px 0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
-<header>Dellivery NDR rescue: ops console</header>
+<header><h1>NDR Rescue ops console</h1><a href="/">Home page</a></header>
 <main>
   <div class="cards" id="cards"></div>
-  <div class="bar">
+  <div class="bar tools">
     <select id="state" aria-label="Filter by status"><option value="">All statuses</option><option>open</option><option>confirming</option><option>resolved</option><option>needs_ops</option><option>closed</option><option>opted_out</option></select>
     <select id="reason" aria-label="Filter by reason"><option value="">All reasons</option><option>CUSTOMER_NOT_REACHABLE</option><option>ADDRESS_ISSUE</option><option>CUSTOMER_REFUSED</option><option>FUTURE_DELIVERY_REQUESTED</option><option>COD_NOT_READY</option></select>
     <input id="search" placeholder="Search AWB or brand" aria-label="Search">
-    <button id="pull">Contact 5 open NDRs</button>
+    <button id="pull" class="gap">Contact 3 open NDRs</button>
     <select id="demoReason" aria-label="Demo reason"><option>CUSTOMER_NOT_REACHABLE</option><option>ADDRESS_ISSUE</option><option>CUSTOMER_REFUSED</option><option>FUTURE_DELIVERY_REQUESTED</option><option>COD_NOT_READY</option></select>
     <select id="demoLang" aria-label="Demo language"><option>en</option><option>hinglish</option><option>hi</option><option>ta</option></select>
     <button id="demo">Create test NDR</button>
@@ -58,7 +84,8 @@ function render() {
     .filter((c) => (!$('state').value || status(c) === $('state').value) && (!$('reason').value || c.ndr.reason_code === $('reason').value) && (c.ndr.awb + c.ndr.brand).toLowerCase().includes(q))
     .map((c) => {
       const tr = el('tr', null, c.id === selected ? 'on' : '');
-      tr.append(...[c.ndr.awb, c.ndr.brand, c.ndr.reason_code, status(c) + (c.takeover ? ' (human)' : ''), c.outcome ?? ''].map((v) => el('td', v)));
+      tr.append(...[c.ndr.awb, c.ndr.brand, c.ndr.reason_code, null, c.outcome ?? ''].map((v) => el('td', v)));
+      tr.children[3].append(el('span', status(c) + (c.takeover ? ' (human)' : ''), 'pill ' + status(c)));
       tr.addEventListener('click', () => { selected = c.id; lastDetail = ''; render(); });
       return tr;
     }));
@@ -95,7 +122,7 @@ async function run(button, path, body) {
   catch (e) { $('status').textContent = e.message; }
   button.disabled = false; load();
 }
-$('pull').addEventListener('click', (e) => run(e.target, '/api/ops/pull', { limit: 5 }));
+$('pull').addEventListener('click', (e) => run(e.target, '/api/ops/pull', { limit: 3 }));
 $('demo').addEventListener('click', (e) => run(e.target, '/api/ops/demo', { reason_code: $('demoReason').value, language: $('demoLang').value }));
 for (const id of ['state', 'reason', 'search']) $(id).addEventListener('input', render);
 load(); setInterval(load, 4000);

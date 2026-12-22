@@ -35,4 +35,4 @@ Test: `npm test`. To score the sample conversations, copy `sample_conversations.
 ## Not done yet
 One address-change conversation has run against the live sandbox. Not deployed, no LLM key tested. The 300/300 sample score is for rules tuned on those samples, so hidden conversations will score lower.
 
-See docs/discovery.md for scope.
+See docs/discovery.md for scope, docs/chat-page.md for the chat page and docs/landing-page.md for the landing page (`/`; the ops console is at `/ops`).
