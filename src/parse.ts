@@ -6,7 +6,7 @@ import { addDays, todayIST } from './dates.ts';
 export function detectLang(text: string, current: Lang): Lang {
   if (/[\u0B80-\u0BFF]/.test(text)) return 'ta';
   if (/[\u0900-\u097F]/.test(text)) return 'hi';
-  if (/\b(hai|hain|nahi|nahin|haan|kal|parso|karo|kya|bhej|mein|mai|main|maine|aaj|chahiye|theek|toh|lunga|pe|ke)\b/i.test(text)) return 'hinglish';
+  if (/\b(hai|hain|nahi|nahin|haan|kal|parso|karo|kya|bhej|mein|mai|main|maine|aaj|chahiye|theek|toh|lunga|pe|ke|aap|aapke|aapka|kaun|kaunsi|kaunsa|ghar|pata|kitna|kitne|paisa|paise|dena|padega|badalna|badal|kab|kahan|mera|meri|hoga|hogi|subah|shaam|dopahar|wala)\b/i.test(text)) return 'hinglish';
   // "ok" or a bare pincode says nothing about language, so keep what we had.
   if (text.trim().split(/\s+/).length < 3) return current;
   return 'en';
@@ -26,7 +26,7 @@ const QUESTIONS: [Topic, RegExp][] = [
   ['address', /\bwhere (will|would|do|are) (you|u)\b.*\b(deliver|send|drop|bring)|\b(which|what) (is )?(the |my )?(delivery )?address\b|\baddress (kya|kaunsa)\b|\bkis (address|pate)\b|\bkahan (deliver|bhej)|पता क्या|किस पते|कहाँ (डिलीवर|भेज)|எந்த முகவரி|எங்கே (டெலிவரி|அனுப்ப)/i],
   ['sender', /\bwho (are|is) (you|this)\b|\b(which|what) (platform|company|courier)\b|\bthrough (which|what)\b|\baap kaun\b|\bkaun ho\b|\bkis (company|platform)\b|आप कौन|किस (कंपनी|प्लेटफ़ॉर्म)|நீங்கள் யார்|எந்த (நிறுவனம்|தளம்)/i],
   ['amount', /\bhow much\b|\bwhat('s| is) the (amount|price)\b|\bdid i pay\b|\bpayment status\b|\bkitn[ae]\b|कितन|எவ்வளவு/i],
-  ['items', /\bwhat('s| is) (in|inside)\b|\bwhat did i order\b|\b(which|what) (item|product)\b|\bkya (order kiya|mangaya|hai isme)\b|क्या (ऑर्डर|मंगाया)|என்ன (பொருள்|ஆர்டர்)/i],
+  ['items', /\bwhat('s| is) (in|inside)\b|\bwhat did i order\b|\b(which|what) (item|product)\b|\bkya (order kiya|mangaya|hai isme)\b|क्या (ऑर्डर|मंगाया)|सामान|पार्सल में क्या|என்ன (பொருள்|ஆர்டர்)/i],
   ['tracking', /\btracking\b|\bawb\b|\border (id|number)\b|ट्रैकिंग|டிராக்கிங்/i],
   ['time', /\bwhen (will|is|are)\b|\bwhat (time|date|day)\b|\bdelivery (date|status)\b|\bstatus\b|\bwhere('s| is) my\b|\bkab (aayega|ayega|milega|hogi|aaoge)\b|\bkahan (hai|pahuncha)\b|कब|कहाँ है|कहां है|எப்போது|எங்கே/i],
   ['summary', /\bdetails?\b|विवरण|जानकारी|डिटेल|விவரம்|விவரங்கள்/i],

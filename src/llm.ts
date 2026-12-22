@@ -22,7 +22,7 @@ stop = wants no more messages. rto = cancel / refuses / never ordered. prepaid =
 schedule = gives, agrees to or wants to change a delivery time (date/slot null if not said).
 change_address = wants a different address. greeting = hello or asks for help.
 question = asks about this delivery. topic: address (where it goes), sender (who is delivering, which company or platform),
-time (when, status), amount, items, tracking, summary (general details), other (anything about the delivery not listed).
+time (only: when will it come, or current status), amount, items, tracking, summary (general details), other (anything else about the delivery, e.g. will the rider call, charges, who the rider is, leaving it with a neighbour).
 offtopic = nothing to do with this delivery. unclear = none of these.`;
   try {
     const res = await fetch(`${process.env.LLM_BASE_URL}/chat/completions`, {

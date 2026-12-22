@@ -4,7 +4,7 @@ import { TmsClient } from '../src/tms.ts';
 import { Agent } from '../src/agent.ts';
 import { MemoryStore } from '../src/store.ts';
 import { maskPII } from '../src/mask.ts';
-import { parseMessage } from '../src/parse.ts';
+import { detectLang, parseMessage } from '../src/parse.ts';
 import { addDays, isSunday, todayIST } from '../src/dates.ts';
 import type { Action, Ndr } from '../src/types.ts';
 
@@ -160,4 +160,6 @@ test('questions in four languages get the matching fact', () => {
   for (const [text, topic] of cases) assert.equal(parseMessage(text).topic, topic, text);
   for (const text of ['I want to change my date of delivery', 'delivery ka time badalna hai', 'डिलीवरी की तारीख बदलनी है', 'டெலிவரி நேரத்தை மாற்ற வேண்டும்'])
     assert.equal(parseMessage(text).intent, 'schedule', text);
+  for (const text of ['aap log kaunsi company se ho', 'kitna paisa dena padega', 'delivery ka din badalna hai'])
+    assert.equal(detectLang(text, 'en'), 'hinglish', text);
 });
