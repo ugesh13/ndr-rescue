@@ -1,6 +1,6 @@
 // Every sentence the agent can say, in four languages. Fixed templates mean the agent
 // cannot invent a discount or a refund, and replies cost nothing.
-import type { Action, Lang, Ndr, Slot } from './types.ts';
+import type { Action, Lang, Ndr, Slot, Topic } from './types.ts';
 
 const SLOT: Record<Lang, Record<Slot, string>> = {
   en: { morning: 'morning', afternoon: 'afternoon', evening: 'evening' },
@@ -16,7 +16,7 @@ export const formatDate = (date: string, lang: Lang) =>
 type Key =
   | 'askSlot' | 'askDate' | 'badDate' | 'askAddress' | 'askLine1' | 'askLandmark' | 'askPincode'
   | 'badPincode' | 'unservedPincode' | 'askAgain' | 'redirect' | 'noPromise' | 'abuse' | 'optOut'
-  | 'handoff' | 'writeFailed' | 'alreadyDone' | 'reminder' | 'yesNo' | 'noOffer' | 'sure';
+  | 'handoff' | 'writeFailed' | 'noInfo' | 'reminder' | 'yesNo' | 'noOffer' | 'sure';
 
 const TEXT: Record<Key, Record<Lang, string>> = {
   askSlot: {
@@ -99,11 +99,11 @@ const TEXT: Record<Key, Record<Lang, string>> = {
     hi: 'आपका अनुरोध दर्ज कर लिया है, पर सिस्टम अभी धीमा है। हमारी टीम पुष्टि करेगी।',
     hinglish: 'Aapki request note kar li hai, par system abhi slow hai. Hamari team confirm karegi.',
     ta: 'உங்கள் கோரிக்கை குறிக்கப்பட்டது, ஆனால் சிஸ்டம் மெதுவாக உள்ளது. எங்கள் குழு உறுதி செய்யும்.' },
-  alreadyDone: {
-    en: 'Your request is already recorded. For any further change our team will help you.',
-    hi: 'आपका अनुरोध पहले ही दर्ज है। किसी और बदलाव के लिए हमारी टीम मदद करेगी।',
-    hinglish: 'Aapki request already record ho gayi hai. Koi aur change ho toh team help karegi.',
-    ta: 'உங்கள் கோரிக்கை ஏற்கனவே பதிவாகியுள்ளது. வேறு மாற்றங்களுக்கு எங்கள் குழு உதவும்.' },
+  noInfo: {
+    en: 'I do not have that information. I have passed your question to our team. {x}',
+    hi: 'मेरे पास यह जानकारी नहीं है। आपका सवाल हमारी टीम को भेज दिया है। {x}',
+    hinglish: 'Mere paas yeh information nahi hai. Aapka sawaal hamari team ko bhej diya hai. {x}',
+    ta: 'அந்தத் தகவல் என்னிடம் இல்லை. உங்கள் கேள்வியை எங்கள் குழுவிடம் அனுப்பியுள்ளேன். {x}' },
   reminder: {
     en: 'Reminder: your parcel is still waiting. {x}',
     hi: 'याद दिलाना: आपका पार्सल अभी भी इंतज़ार में है। {x}',
@@ -189,17 +189,29 @@ export function statusText(done: Action, lang: Lang): string {
   return t[done.type]?.[lang] ?? '';
 }
 
-// Facts about this customer's own parcel only, taken from the TMS record for this conversation.
-export function detailsText(ndr: Ndr, lang: Lang): string {
+// Answers about this customer's own parcel. Every fact comes from the NDR and the TMS shipment.
+export function answer(topic: Topic, ndr: Ndr, address: { line1: string; city: string; pincode: string }, lang: Lang): string {
   const items = ndr.items.map((i) => `${i.name} x${i.qty}`).join(', ') || '-';
-  const where = `${ndr.address.city} ${ndr.address.pincode}`;
-  const t: Record<Lang, string> = {
-    en: `Your ${ndr.brand} parcel (tracking number ${ndr.awb}): ${items}, Rs ${ndr.cod_amount}, going to ${where}.`,
-    hi: `आपका ${ndr.brand} पार्सल (tracking number ${ndr.awb}): ${items}, Rs ${ndr.cod_amount}, पता ${where}।`,
-    hinglish: `Aapka ${ndr.brand} parcel (tracking number ${ndr.awb}): ${items}, Rs ${ndr.cod_amount}, address ${where}.`,
-    ta: `உங்கள் ${ndr.brand} பார்சல் (tracking number ${ndr.awb}): ${items}, Rs ${ndr.cod_amount}, முகவரி ${where}.`,
+  const where = `${address.line1}, ${address.city} ${address.pincode}`;
+  const b = ndr.brand, amt = ndr.cod_amount, awb = ndr.awb;
+  const t: Record<Exclude<Topic, 'other' | 'time'>, Record<Lang, string>> = {
+    address: { en: `Delivery address: ${where}.`, hi: `डिलीवरी का पता: ${where}।`, hinglish: `Delivery address: ${where}.`, ta: `டெலிவரி முகவரி: ${where}.` },
+    sender: {
+      en: `You ordered from ${b}. Dellivery is the company delivering it, and this chat is from Dellivery.`,
+      hi: `आपने ${b} से ऑर्डर किया है। डिलीवरी Dellivery कर रही है, और यह चैट Dellivery की है।`,
+      hinglish: `Aapne ${b} se order kiya hai. Delivery Dellivery kar rahi hai, aur yeh chat Dellivery ki hai.`,
+      ta: `நீங்கள் ${b}-இல் ஆர்டர் செய்தீர்கள். Dellivery நிறுவனம் டெலிவரி செய்கிறது, இந்த சாட் Dellivery-யிலிருந்து.` },
+    amount: { en: `The order amount is Rs ${amt} (cash on delivery).`, hi: `ऑर्डर की राशि Rs ${amt} है (कैश ऑन डिलीवरी)।`, hinglish: `Order amount Rs ${amt} hai (cash on delivery).`, ta: `ஆர்டர் தொகை Rs ${amt} (கேஷ் ஆன் டெலிவரி).` },
+    items: { en: `Your ${b} parcel has: ${items}.`, hi: `आपके ${b} पार्सल में: ${items}।`, hinglish: `Aapke ${b} parcel mein: ${items}.`, ta: `உங்கள் ${b} பார்சலில்: ${items}.` },
+    tracking: { en: `Your tracking number is ${awb}.`, hi: `आपका tracking number ${awb} है।`, hinglish: `Aapka tracking number ${awb} hai.`, ta: `உங்கள் tracking number ${awb}.` },
+    summary: {
+      en: `Your ${b} parcel (tracking number ${awb}): ${items}, Rs ${amt}. Address: ${where}.`,
+      hi: `आपका ${b} पार्सल (tracking number ${awb}): ${items}, Rs ${amt}। पता: ${where}।`,
+      hinglish: `Aapka ${b} parcel (tracking number ${awb}): ${items}, Rs ${amt}. Address: ${where}.`,
+      ta: `உங்கள் ${b} பார்சல் (tracking number ${awb}): ${items}, Rs ${amt}. முகவரி: ${where}.` },
   };
-  return t[lang];
+  // "time" is answered by the status line the agent adds after this.
+  return topic === 'time' || topic === 'other' ? '' : t[topic][lang];
 }
 
 // Repeats the choice back before anything is written.

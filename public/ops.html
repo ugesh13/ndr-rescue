@@ -48,16 +48,17 @@ async function api(path, body) {
   if (!r.ok) throw new Error(j.error);
   return j;
 }
+const status = (c) => (c.handoff ? 'needs_ops' : c.state);
 function render() {
   const m = data.metrics;
   $('cards').replaceChildren(...[['Contacted', m.contacted], ['Resolved', m.resolved], ['Rescued %', m.rescuedPct], ['Median minutes to resolve', m.medianMinutesToResolve ?? '-'], ['Needs ops', m.needsOps], ['Rs per rescue', m.inrPerRescue ?? '-']]
     .map(([label, v]) => { const c = el('div', null, 'card'); c.append(el('small', label), el('b', v ?? 0)); return c; }));
   const q = $('search').value.toLowerCase();
   $('rows').replaceChildren(...data.conversations
-    .filter((c) => (!$('state').value || c.state === $('state').value) && (!$('reason').value || c.ndr.reason_code === $('reason').value) && (c.ndr.awb + c.ndr.brand).toLowerCase().includes(q))
+    .filter((c) => (!$('state').value || status(c) === $('state').value) && (!$('reason').value || c.ndr.reason_code === $('reason').value) && (c.ndr.awb + c.ndr.brand).toLowerCase().includes(q))
     .map((c) => {
       const tr = el('tr', null, c.id === selected ? 'on' : '');
-      tr.append(...[c.ndr.awb, c.ndr.brand, c.ndr.reason_code, c.state + (c.takeover ? ' (human)' : ''), c.outcome ?? ''].map((v) => el('td', v)));
+      tr.append(...[c.ndr.awb, c.ndr.brand, c.ndr.reason_code, status(c) + (c.takeover ? ' (human)' : ''), c.outcome ?? ''].map((v) => el('td', v)));
       tr.addEventListener('click', () => { selected = c.id; lastDetail = ''; render(); });
       return tr;
     }));
@@ -66,7 +67,7 @@ function render() {
 function detail() {
   const c = data.conversations.find((x) => x.id === selected);
   if (!c) return;
-  const sig = JSON.stringify([c.id, c.messages.length, c.timeline.length, c.takeover, c.state]);
+  const sig = JSON.stringify([c.id, c.messages.length, c.timeline.length, c.takeover, c.state, c.handoff]);
   if (sig === lastDetail) return;           // do not wipe what ops is typing
   lastDetail = sig;
   const link = el('a', 'Open customer chat'); link.href = '/chat?id=' + c.id; link.target = '_blank';
@@ -76,7 +77,7 @@ function detail() {
   const input = el('input'); input.placeholder = 'Reply as ops'; input.setAttribute('aria-label', 'Reply as ops');
   form.append(input, el('button', 'Send'));
   form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) act('message', { text: input.value }); });
-  const nodes = [el('h3', `${c.ndr.awb} · ${c.ndr.customer.name} · ${c.ndr.customer.phone}`), link, take,
+  const nodes = [el('h3', `${c.ndr.awb} · ${c.ndr.customer.name} · ${c.ndr.customer.phone}`), link, take, ...(c.handoff ? [el('div', 'Needs ops: ' + c.handoff, 'm ops')] : []),
     ...c.messages.map((m) => el('div', `${m.from}: ${m.text}`, 'm ' + m.from))];
   if (c.takeover) nodes.push(form);
   nodes.push(el('h4', 'Timeline'), ...c.timeline.map((t) => el('div', `${new Date(t.at).toLocaleString('en-IN')}  ${t.type}  ${t.detail}`)));

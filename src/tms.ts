@@ -106,8 +106,10 @@ export class TmsClient {
 
   // Same shipment + same NDR + same change => same key, so a retry can never double-book.
   // The change is part of the key: the TMS replays the OLD answer if a key is reused.
-  static idempotencyKey(ndrId: string, awb: string, action: Action): string {
-    return createHash('sha256').update(JSON.stringify([ndrId, awb, action])).digest('hex').slice(0, 32);
+  // `revision` grows after every successful write, so changing A -> B -> A is not mistaken
+  // for a retry of the first A.
+  static idempotencyKey(ndrId: string, awb: string, action: Action, revision = 0): string {
+    return createHash('sha256').update(JSON.stringify([ndrId, awb, action, revision])).digest('hex').slice(0, 32);
   }
 
   // True if the TMS already shows this change. Covers "write worked but the reply was lost".
@@ -122,9 +124,9 @@ export class TmsClient {
     }
   }
 
-  async write(ndrId: string, awb: string, action: Action): Promise<'written' | 'already_done'> {
+  async write(ndrId: string, awb: string, action: Action, revision = 0): Promise<'written' | 'already_done'> {
     if (TmsClient.alreadyApplied(await this.getShipment(awb), action)) return 'already_done';
-    const key = TmsClient.idempotencyKey(ndrId, awb, action);
+    const key = TmsClient.idempotencyKey(ndrId, awb, action, revision);
     const base = `/v1/shipments/${encodeURIComponent(awb)}`;
     const [path, body] =
       action.type === 'reattempt' ? ['/reattempt', { date: action.date, slot: action.slot, note: 'ndr-rescue bot' }]

@@ -30,11 +30,14 @@ export type Action =
   | { type: 'rto'; reason: string }
   | { type: 'opt_out' };
 
+export type Topic = 'address' | 'sender' | 'time' | 'amount' | 'items' | 'tracking' | 'summary' | 'other';
+
 // What we understood from one customer message.
 export interface Understanding {
   intent: 'stop' | 'abuse' | 'discount' | 'rto' | 'prepaid' | 'address' | 'schedule'
         | 'yes' | 'no' | 'offtopic' | 'unclear'
-        | 'details' | 'greeting';
+        | 'question' | 'greeting' | 'change_address';
+  topic?: Topic;          // for questions about the parcel
   lang?: Lang;
   date?: string;          // YYYY-MM-DD
   slot?: Slot;
@@ -62,14 +65,16 @@ export interface Conversation {
   lang: Lang;
   state: ConvState;
   pending?: Action;               // waiting for the customer's yes
-  partial: { date?: string; slot?: Slot; line1?: string; landmark?: string; pincode?: string };
+  partial: { wantsAddress?: boolean; date?: string; slot?: Slot; line1?: string; landmark?: string; pincode?: string };
   unclearCount: number;
   testRun?: boolean;              // started by the graders' test hooks: no real message is sent
   takeover: boolean;              // true = a human is replying, the agent stays quiet
   reminded: boolean;
   customerReplied: boolean;
   outcome?: Action['type'];
-  done?: Action;                  // what was written to the TMS
+  done?: Action;                  // what was last written to the TMS
+  changes?: number;               // how many writes so far (part of the idempotency key)
+  handoff?: string;               // why ops must look; stays until a human takes over
   messages: Message[];
   timeline: Event[];
   createdAt: string;

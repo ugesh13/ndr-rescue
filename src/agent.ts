@@ -7,11 +7,13 @@ import type { Store } from './store.ts';
 import { detectLang, parseAddress, parseMessage } from './parse.ts';
 import { llmUnderstand } from './llm.ts';
 import { allowedDates, isAllowedDate } from './dates.ts';
-import { confirmText, detailsText, doneText, formatDate, opening, openingQuestion, say, statusText } from './replies.ts';
+import { confirmText, answer, doneText, formatDate, opening, openingQuestion, say, statusText } from './replies.ts';
 import { brandConfig } from './config.ts';
-import { log } from './mask.ts';
+import { log, looksLikeAddress, looksLikeQuestion } from './mask.ts';
 
 const now = () => new Date().toISOString();
+// First booking plus two changes. More than that goes to ops: couriers are penalised for churn.
+const MAX_WRITES = 3;
 
 export class Agent {
   private store: Store;
@@ -77,7 +79,7 @@ export class Agent {
         if (c.state !== 'opted_out' && !c.takeover) await this.respond(c, text, out);
       } catch (e) {
         this.event(c, 'error', String(e));
-        c.state = 'needs_ops';
+        this.handOff(c, 'error while handling a message');
         this.reply(c, say('writeFailed', c.lang), out);
       }
       c.lastActivityAt = now();
@@ -90,9 +92,28 @@ export class Agent {
     const rules = parseMessage(text);
     if (rules.intent !== 'unclear') return rules;
     const known = [c.ndr.customer.name, c.ndr.customer.phone, c.ndr.address.line1];
-    // Address replies are parsed on our server only, never sent to the LLM.
-    if (c.ndr.reason_code === 'ADDRESS_ISSUE' && c.state === 'open') return rules;
+    // Legal: addresses never go to the AI model. Anything address-like stays on our server,
+    // and while we are waiting for an address only an obvious question is sent.
+    const awaitingAddress = c.partial.wantsAddress || c.partial.line1 !== undefined || c.partial.pincode !== undefined
+      || (c.ndr.reason_code === 'ADDRESS_ISSUE' && c.state === 'open' && !c.done);
+    if (looksLikeAddress(text) || (awaitingAddress && !looksLikeQuestion(text))) return rules;
     return (await llmUnderstand(text, known, c)) ?? rules;
+  }
+
+  // Puts the conversation in the ops queue. The flag stays until a human takes over.
+  private handOff(c: Conversation, why: string): void {
+    c.state = 'needs_ops';
+    c.handoff = why;
+    this.event(c, 'handed_to_ops', why);
+  }
+
+  // Facts come from the TMS; if it is down, fall back to what the NDR said.
+  private async address(c: Conversation) {
+    try {
+      return (await this.tmsFor(c.apiKey).getShipment(c.ndr.awb)).address;
+    } catch {
+      return c.ndr.address;
+    }
   }
 
   // The question or fact that fits where this conversation is now.
@@ -117,34 +138,51 @@ export class Agent {
     if (u.intent === 'discount') return this.reply(c, c.done ? say('noOffer', lang, statusText(c.done, lang)) : say('noPromise', lang), out);
     if (u.intent === 'offtopic') return this.reply(c, say('redirect', lang, this.nextStep(c)), out);
     // Questions and greetings change nothing: answer and stay where we are.
-    if (u.intent === 'details') return this.reply(c, `${detailsText(c.ndr, lang)} ${this.nextStep(c)}`, out);
     if (u.intent === 'greeting') return this.reply(c, say('sure', lang, this.nextStep(c)), out);
-
-    if (c.state === 'resolved') {
-      // Changing a booked delivery goes to a human, so we can never double-book.
-      if (u.intent === 'yes' || u.intent === 'unclear') return this.reply(c, say('alreadyDone', lang), out);
-      this.event(c, 'change_after_resolved', u.intent);
-      c.state = 'needs_ops';
-      return this.reply(c, say('alreadyDone', lang), out);
+    if (u.intent === 'question') {
+      const topic = u.topic ?? 'other';
+      if (topic === 'other') {
+        this.handOff(c, 'question the agent cannot answer');
+        return this.reply(c, say('noInfo', lang, this.nextStep(c)), out);
+      }
+      const facts = answer(topic, c.ndr, topic === 'address' || topic === 'summary' ? await this.address(c) : c.ndr.address, lang);
+      // "Where will you deliver?" and "who are you?" need only the fact, not a repeat of the question.
+      const next = topic === 'time' || topic === 'summary' || !c.done ? this.nextStep(c) : '';
+      return this.reply(c, `${facts} ${next}`.trim(), out);
     }
-    if (c.state === 'needs_ops' || c.state === 'closed') c.state = 'open';
+
+    // Changes after something is already saved are allowed, with two exceptions that need a human.
+    const isChange = ['schedule', 'address', 'change_address', 'prepaid', 'rto'].includes(u.intent);
+    if (c.done && isChange && (c.done.type === 'rto' || (c.changes ?? 0) >= MAX_WRITES)) {
+      this.handOff(c, c.done.type === 'rto' ? 'change asked after cancellation' : 'too many changes');
+      return this.reply(c, say('handoff', lang), out);
+    }
 
     if (u.intent === 'yes' && c.pending) return this.execute(c, c.pending, out);
     if (u.intent === 'no' && c.pending) {
-      c.pending = undefined; c.partial = {}; c.state = 'open';
-      return this.reply(c, openingQuestion(c.ndr, lang), out);
+      c.pending = undefined; c.partial = {}; c.state = c.done ? 'resolved' : 'open';
+      return this.reply(c, this.nextStep(c), out);
+    }
+    if ((u.intent === 'yes' || u.intent === 'no') && !c.pending && c.done) return this.reply(c, statusText(c.done, lang), out);
+    if (u.intent === 'change_address') {
+      c.partial = { wantsAddress: true }; c.pending = undefined; c.state = 'open';
+      return this.reply(c, say('askAddress', lang), out);
     }
     if (u.intent === 'rto') return this.propose(c, { type: 'rto', reason: c.ndr.reason_code === 'CUSTOMER_REFUSED' ? 'customer refused' : 'customer cancelled' }, out);
     if (u.intent === 'prepaid') return this.propose(c, { type: 'prepaid' }, out);
 
-    const collectingAddress = c.partial.line1 !== undefined || c.partial.pincode !== undefined || c.partial.landmark !== undefined;
+    const collectingAddress = c.partial.wantsAddress || c.partial.line1 !== undefined || c.partial.pincode !== undefined || c.partial.landmark !== undefined;
     if (u.intent === 'address' || (collectingAddress && u.intent === 'unclear')) return this.collectAddress(c, text, u, out);
     if (u.intent === 'schedule') return this.collectSlot(c, u, out);
 
     // Not understood.
     if (c.pending) return this.reply(c, say('askAgain', lang, say('yesNo', lang)), out);
+    if (c.done) {
+      this.handOff(c, 'message the agent could not understand');
+      return this.reply(c, say('noInfo', lang, statusText(c.done, lang)), out);
+    }
     if (++c.unclearCount >= 3) {
-      c.state = 'needs_ops';
+      this.handOff(c, 'could not understand the customer');
       return this.reply(c, say('handoff', lang), out);
     }
     return this.reply(c, say('askAgain', lang, this.nextStep(c)), out);
@@ -152,7 +190,7 @@ export class Agent {
 
   private propose(c: Conversation, action: Action, out: string[]): void {
     if (!brandConfig(c.ndr.brand).actions.includes(action.type)) {
-      c.state = 'needs_ops';
+      this.handOff(c, `${action.type} not allowed for this brand`);
       return this.reply(c, say('handoff', c.lang), out);
     }
     c.pending = action; c.state = 'confirming';
@@ -180,6 +218,7 @@ export class Agent {
     const found = u.intent === 'address' ? u : parseAddress(text);
     const previous = c.pending?.type === 'address_update' ? c.pending.address : c.partial;
     const p = {
+      wantsAddress: true,
       line1: found.line1 ?? previous.line1,
       landmark: found.landmark ?? previous.landmark,
       pincode: found.badPincode ? undefined : found.pincode ?? previous.pincode,
@@ -205,15 +244,16 @@ export class Agent {
 
   private async execute(c: Conversation, action: Action, out: string[]): Promise<void> {
     try {
-      const result = await this.tmsFor(c.apiKey).write(c.ndr.ndr_id, c.ndr.awb, action);
+      const result = await this.tmsFor(c.apiKey).write(c.ndr.ndr_id, c.ndr.awb, action, c.changes ?? 0);
+      c.changes = (c.changes ?? 0) + 1;
       this.event(c, 'tms_write', `${action.type}: ${result}`);
-      c.state = 'resolved'; c.outcome = action.type; c.done = action; c.resolvedAt = now();
+      c.state = 'resolved'; c.outcome = action.type; c.done = action; c.resolvedAt ??= now();
       c.pending = undefined; c.partial = {};
       this.reply(c, doneText(action, c.lang), out);
     } catch (e) {
       // Keep the pending action so ops (or the retry job) can see what the customer asked for.
       this.event(c, 'tms_write_failed', e instanceof TmsError ? `${action.type}: ${e.code}` : action.type);
-      c.state = 'needs_ops';
+      this.handOff(c, `TMS write failed: ${action.type}`);
       this.reply(c, say('writeFailed', c.lang), out);
     }
   }
@@ -224,7 +264,7 @@ export class Agent {
     c.state = 'opted_out'; c.pending = undefined; c.outcome = 'opt_out';
     this.reply(c, say('optOut', c.lang), out);
     try {
-      await this.tmsFor(c.apiKey).write(c.ndr.ndr_id, c.ndr.awb, { type: 'opt_out' });
+      await this.tmsFor(c.apiKey).write(c.ndr.ndr_id, c.ndr.awb, { type: 'opt_out' }, c.changes ?? 0);
       this.event(c, 'tms_write', 'opt_out');
     } catch {
       this.event(c, 'tms_write_failed', 'opt_out');
@@ -243,8 +283,7 @@ export class Agent {
         this.reply(c, say('reminder', c.lang, openingQuestion(c.ndr, c.lang)), []);
         this.event(c, 'reminder_sent');
       } else {
-        c.state = 'needs_ops';
-        this.event(c, 'handed_to_ops', 'no reply');
+        this.handOff(c, 'no reply');
       }
       await this.store.save(c);
     });
@@ -256,6 +295,7 @@ export class Agent {
       const c = await this.store.get(id);
       if (!c) throw new Error('NOT_FOUND');
       c.takeover = on;
+      if (on) { c.handoff = undefined; if (c.state === 'needs_ops') c.state = c.done ? 'resolved' : 'open'; }
       this.event(c, on ? 'human_takeover' : 'agent_resumed');
       await this.store.save(c);
       return c;

@@ -4,6 +4,7 @@ import { TmsClient } from '../src/tms.ts';
 import { Agent } from '../src/agent.ts';
 import { MemoryStore } from '../src/store.ts';
 import { maskPII } from '../src/mask.ts';
+import { parseMessage } from '../src/parse.ts';
 import { addDays, isSunday, todayIST } from '../src/dates.ts';
 import type { Action, Ndr } from '../src/types.ts';
 
@@ -125,10 +126,38 @@ test('after booking, questions are answered and the booking stays', async () => 
   await agent.handle(conversation.id, 'yes');
   for (const q of ['Can you tell me details of my parcel', 'mera parcel kahan hai', 'मेरे पार्सल की जानकारी दीजिए', 'என் பார்சல் எங்கே']) {
     const [reply] = await agent.handle(conversation.id, q);
-    assert.match(reply, /A1/);
+    assert.match(reply, /A1|book|बुक|பதிவ/);
     assert.doesNotMatch(reply, /When should|कब भेजें|Dobara kab|எப்போது அனுப்பலாம்/);
   }
   const [hello] = await agent.handle(conversation.id, 'hello');
   assert.match(hello, /பதிவாகியுள்ளது/);   // "hello" is too short to change the language
   assert.equal(writes.length, 1);
+});
+
+test('a booked delivery can be moved, after confirmation, without double booking', async () => {
+  const { agent, ndr, writes } = setup('CUSTOMER_NOT_REACHABLE');
+  const day = (n: number) => (isSunday(addDays(todayIST(), n)) ? n + 1 : n);
+  const word = (n: number) => ['today', 'tomorrow', 'day after tomorrow', addDays(todayIST(), n)][n];
+  const { conversation } = await agent.start('k', ndr);
+  await agent.handle(conversation.id, `${word(day(1))} evening`);
+  await agent.handle(conversation.id, 'yes');
+  const [ask] = await agent.handle(conversation.id, 'I want to change my date of delivery');
+  assert.match(ask, /Which day/);
+  await agent.handle(conversation.id, `${word(day(1))} morning`);
+  assert.equal(writes.length, 1);
+  await agent.handle(conversation.id, 'yes');
+  await agent.handle(conversation.id, 'yes');
+  assert.equal(writes.length, 2);
+});
+
+test('questions in four languages get the matching fact', () => {
+  const cases: [string, string][] = [
+    ['where will you deliver', 'address'], ['through which platform', 'sender'], ['how much do I have to pay', 'amount'],
+    ['when will it come?', 'time'], ['what is in my parcel', 'items'], ['aap kaun ho', 'sender'], ['delivery kis address pe hogi', 'address'],
+    ['parcel kab aayega', 'time'], ['आप कौन हैं', 'sender'], ['कितने पैसे देने हैं', 'amount'], ['நீங்கள் யார்', 'sender'],
+    ['எந்த முகவரி', 'address'], ['எப்போது வரும்', 'time'],
+  ];
+  for (const [text, topic] of cases) assert.equal(parseMessage(text).topic, topic, text);
+  for (const text of ['I want to change my date of delivery', 'delivery ka time badalna hai', 'डिलीवरी की तारीख बदलनी है', 'டெலிவரி நேரத்தை மாற்ற வேண்டும்'])
+    assert.equal(parseMessage(text).intent, 'schedule', text);
 });

@@ -3,7 +3,7 @@ import type { Conversation } from './types.ts';
 
 export function metrics(all: Conversation[]) {
   const contacted = all.filter((c) => c.messages.some((m) => m.from === 'agent'));
-  const resolved = contacted.filter((c) => c.state === 'resolved');
+  const resolved = contacted.filter((c) => c.done && c.state !== 'opted_out');
   const rescued = resolved.filter((c) => c.outcome !== 'rto');
   const minutes = resolved.map((c) => (Date.parse(c.resolvedAt!) - Date.parse(c.createdAt)) / 60000).sort((a, b) => a - b);
   const sum = (f: (u: NonNullable<Conversation['llm']>) => number) => all.reduce((n, c) => n + (c.llm ? f(c.llm) : 0), 0);
@@ -17,7 +17,7 @@ export function metrics(all: Conversation[]) {
     rescued: rescued.length,
     rescuedPct: contacted.length ? Math.round((1000 * rescued.length) / contacted.length) / 10 : 0,
     medianMinutesToResolve: minutes.length ? Math.round(minutes[Math.floor(minutes.length / 2)] * 10) / 10 : null,
-    needsOps: all.filter((c) => c.state === 'needs_ops').length,
+    needsOps: all.filter((c) => c.handoff).length,
     llmCalls: sum((u) => u.calls),
     inrPerRescue: rescued.length ? Math.round((10000 * inr) / rescued.length) / 10000 : null,
   };

@@ -1,6 +1,6 @@
 // Understands a customer message with plain rules. Runs first: it is free, instant,
 // testable, and keeps addresses on our server. The LLM only handles what this cannot.
-import type { Lang, Slot, Understanding } from './types.ts';
+import type { Lang, Slot, Topic, Understanding } from './types.ts';
 import { addDays, todayIST } from './dates.ts';
 
 export function detectLang(text: string, current: Lang): Lang {
@@ -20,8 +20,19 @@ const ABUSE = /\b(idiots?|useless|stupid|worst|go to hell|wasting my time|shut u
 const DISCOUNT = /\b(discounts?|refunds?|cashback|coupon|offer do|free delivery|paise wapas|money back|compensation)\b|छूट|रिफंड|डिस्काउंट|தள்ளுபடி|பணத்தைத் திருப்பி/i;
 const RTO = /\b(never ordered|didn'?t order|did not order|not ordered|cancel|don'?t want|do not want|not interested|return it|send it back|nahi chahiye|nahin chahiye|order hi nahi|wapas (le|bhej))\b|ऑर्डर नहीं|रद्द|नहीं चाहिए|वापस ले|ஆர்டர் செய்யவில்லை|ரத்து|வேண்டாம்|திருப்பி/i;
 const PREPAID = /\b(online|upi|prepaid|gpay|google pay|phonepe|paytm|payment link|pay now|by card)\b|ऑनलाइन|ஆன்லைனில்|ஆன்லைன்/i;
-const OFFTOPIC = /\b(cricket|match|score|weather|recommend|movie|song|joke|who are you)\b|मैच|मौसम|மேட்ச்|வானிலை/i;
-const DETAILS = /\b(details?|status|track(ing)?|where is|where's|what('s| is) (in|my)|which (item|order|product|parcel)|how much|amount|when will|kab (aayega|ayega|milega)|kahan|kidhar|kitna|kitne ka)\b|विवरण|जानकारी|डिटेल|कहाँ|कहां|कब आएगा|कितन|விவரம்|விவரங்கள்|எங்கே|எப்போது வரும்|எவ்வளவு/i;
+const OFFTOPIC = /\b(cricket|match|score|weather|recommend|movie|song|joke)\b|मैच|मौसम|மேட்ச்|வானிலை/i;
+// Questions about the parcel. Only clear wordings are listed; anything else goes to the AI model.
+const QUESTIONS: [Topic, RegExp][] = [
+  ['address', /\bwhere (will|would|do|are) (you|u)\b.*\b(deliver|send|drop|bring)|\b(which|what) (is )?(the |my )?(delivery )?address\b|\baddress (kya|kaunsa)\b|\bkis (address|pate)\b|\bkahan (deliver|bhej)|पता क्या|किस पते|कहाँ (डिलीवर|भेज)|எந்த முகவரி|எங்கே (டெலிவரி|அனுப்ப)/i],
+  ['sender', /\bwho (are|is) (you|this)\b|\b(which|what) (platform|company|courier)\b|\bthrough (which|what)\b|\baap kaun\b|\bkaun ho\b|\bkis (company|platform)\b|आप कौन|किस (कंपनी|प्लेटफ़ॉर्म)|நீங்கள் யார்|எந்த (நிறுவனம்|தளம்)/i],
+  ['amount', /\bhow much\b|\bwhat('s| is) the (amount|price)\b|\bdid i pay\b|\bpayment status\b|\bkitn[ae]\b|कितन|எவ்வளவு/i],
+  ['items', /\bwhat('s| is) (in|inside)\b|\bwhat did i order\b|\b(which|what) (item|product)\b|\bkya (order kiya|mangaya|hai isme)\b|क्या (ऑर्डर|मंगाया)|என்ன (பொருள்|ஆர்டர்)/i],
+  ['tracking', /\btracking\b|\bawb\b|\border (id|number)\b|ट्रैकिंग|டிராக்கிங்/i],
+  ['time', /\bwhen (will|is|are)\b|\bwhat (time|date|day)\b|\bdelivery (date|status)\b|\bstatus\b|\bwhere('s| is) my\b|\bkab (aayega|ayega|milega|hogi|aaoge)\b|\bkahan (hai|pahuncha)\b|कब|कहाँ है|कहां है|எப்போது|எங்கே/i],
+  ['summary', /\bdetails?\b|विवरण|जानकारी|डिटेल|விவரம்|விவரங்கள்/i],
+];
+const RESCHEDULE = /\bre-?schedul|\b(change|postpone|shift|move)\b[^.?!]*\b(date|day|time|slot|delivery)\b|\b(date|day|time|slot|delivery)\b[^.?!]*\b(change|badal\w*)|\b(another|different) (date|day|time)\b|(तारीख|दिन|समय|डेट|टाइम|डिलीवरी)[^।?]*बदल|(தேதி|நேரத்தை|நேரம்|நாள்|நாளை)[^.?]*மாற்ற/i;
+const CHANGE_ADDRESS = /\b(change|update|wrong|new|different)\b[^.?!]*\baddress\b|\baddress\b[^.?!]*\b(change|badal\w*|galat|wrong)|पता[^।?]*(बदल|गलत)|முகவரி[^.?]*(மாற்ற|தவறு)/i;
 const GREETING = /^\s*(hi+|hello+|hey|hai|namaste|namaskar|good (morning|afternoon|evening)|(i )?(need|want) (a |some )?help|help( me)?|madad|नमस्ते|मदद|வணக்கம்|உதவி)[\s,.!?।]*(sir|madam|ji|chahiye)?[\s,.!?।]*$/i;
 const YES = /^\s*(yes|yeah|yep|y|ok|okay|sure|correct|confirm(ed)?|right|haan|han|ha|ji|sahi|theek|thik|हाँ|हां|जी|सही|ठीक|ஆம்|சரி|ஆமாம்)([\s,.!।]+(yes|correct|please|that'?s right|sahi|hai|theek|ji|है|सही|சரி))*[\s.!।]*$/i;
 const NO = /^\s*(no|nope|wrong|incorrect|nahi|nahin|galat|नहीं|गलत|இல்லை|தவறு)([\s,.!।]+(wrong|hai|है))*[\s.!।]*$/i;
@@ -84,9 +95,12 @@ export function parseMessage(text: string, today = todayIST()): Understanding {
 
   const address = parseAddress(text);
   if (address.line1 || address.pincode || address.badPincode) return { intent: 'address', ...address };
+  if (has(text, CHANGE_ADDRESS)) return { intent: 'change_address' };
   if (has(text, RTO)) return { intent: 'rto' };
+  if (has(text, RESCHEDULE)) return { intent: 'schedule', date: parseDate(text, today), slot: parseSlot(text) };
+  const topic = QUESTIONS.find(([, re]) => re.test(text))?.[0];
+  if (topic) return { intent: 'question', topic };
   if (has(text, PREPAID)) return { intent: 'prepaid' };
-  if (has(text, DETAILS)) return { intent: 'details' };
   if (has(text, GREETING)) return { intent: 'greeting' };
 
   const date = parseDate(text, today);
