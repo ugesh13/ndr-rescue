@@ -115,7 +115,8 @@ export class TmsClient {
     switch (a.type) {
       case 'reattempt': return s.next_attempt?.date === a.date && s.next_attempt?.slot === a.slot;
       case 'address_update': return s.address.line1 === a.address.line1 && s.address.pincode === a.address.pincode;
-      case 'prepaid': return s.payment_mode.toLowerCase() === 'prepaid';
+      // The sandbox answers PREPAID_PENDING until the customer pays the link.
+      case 'prepaid': return s.payment_mode.toUpperCase().startsWith('PREPAID');
       case 'rto': return s.status.startsWith('RTO');
       case 'opt_out': return s.opted_out;
     }

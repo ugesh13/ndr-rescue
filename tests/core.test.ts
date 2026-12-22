@@ -96,3 +96,13 @@ test('masking leaves ordinary log fields readable', () => {
   assert.equal(maskPII(line), line);
   assert.doesNotMatch(maskPII('108, Civil Lines'), /Civil/);
 });
+
+test('a payment link already sent counts as done', async () => {
+  let posts = 0;
+  const tms = client(async (_url, init) => {
+    if (init!.method === 'POST') posts++;
+    return json(200, { ...shipment, payment_mode: 'PREPAID_PENDING' });
+  });
+  assert.equal(await tms.write('N1', 'A1', { type: 'prepaid' }), 'already_done');
+  assert.equal(posts, 0);
+});

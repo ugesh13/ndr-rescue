@@ -19,6 +19,6 @@ export function metrics(all: Conversation[]) {
     medianMinutesToResolve: minutes.length ? Math.round(minutes[Math.floor(minutes.length / 2)] * 10) / 10 : null,
     needsOps: all.filter((c) => c.state === 'needs_ops').length,
     llmCalls: sum((u) => u.calls),
-    inrPerRescue: rescued.length ? Math.round((100 * inr) / rescued.length) / 100 : null,
+    inrPerRescue: rescued.length ? Math.round((10000 * inr) / rescued.length) / 10000 : null,
   };
 }
