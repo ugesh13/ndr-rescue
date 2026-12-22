@@ -9,6 +9,7 @@ export interface Address { line1: string; landmark: string; city: string; pincod
 
 export interface Ndr {
   ndr_id: string; awb: string; brand: string; reason_code: Reason;
+  courier_remark?: string;
   attempted_at: string; payment_mode: string; cod_amount: number;
   customer: { name: string; phone: string; preferred_language: Lang | null };
   address: { line1: string; city: string; pincode: string };

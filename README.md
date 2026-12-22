@@ -1,4 +1,6 @@
-# Dellivery NDR Rescue (draft)
+# Dellivery NDR Rescue
+
+Live: https://ndr-rescue.ugesh-official13.workers.dev
 
 An agent that contacts customers after a failed delivery, agrees the fix in chat (English, Hindi, Hinglish, Tamil), and writes it back to the TMS.
 
@@ -32,7 +34,7 @@ Test: `npm test`. To score the sample conversations, copy `sample_conversations.
 | src/worker.ts | Eval hooks, chat API, ops API, reminders and polling |
 | supabase/schema.sql | Tables, the lock and the shared rate limit |
 
-## Not done yet
-One address-change conversation has run against the live sandbox. Not deployed, no LLM key tested. The 300/300 sample score is for rules tuned on those samples, so hidden conversations will score lower.
+## Known limits
+The 300/300 sample score is for rules tuned on those samples, so hidden conversations will score lower. The TMS webhook has not been tested with a real event; polling covers it. The TMS limit of 30 requests a minute caps how many customers can be contacted at once.
 
 See docs/discovery.md for scope, docs/chat-page.md for the chat page and docs/landing-page.md for the landing page (`/`; the ops console is at `/ops`).

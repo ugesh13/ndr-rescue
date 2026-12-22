@@ -18,6 +18,11 @@ Source: client brief, kick-off call transcript, pilot pack data, TMS sandbox.
 
 In the pilot data of 2,000 NDRs: 757 customer not reachable (38%), 462 address issue (23%), 270 asked for a later date (14%), 266 refused (13%), 245 cash not ready (12%).
 
+What else the data told us, and what we did:
+- 613 customers (31%) have no language on file. Where it is known it always follows the city, so the city picks the language of the first message.
+- The courier's remark is more exact than the reason code: 176 pincode mismatches, 151 missing house numbers, 135 missing landmarks, 130 "not ordered". The first message names that problem.
+- 1,015 (51%) had already failed twice, so a slow first contact costs the most there.
+
 ## Success metrics (4 weeks, pilot brands)
 | Metric | Today | Target | How we measure it |
 |---|---|---|---|
@@ -40,11 +45,12 @@ Week 1 we watch: reply rate, share of conversations needing a human, wrong write
 - Voice calls and a real WhatsApp Business number (needs business approval, which does not fit 5 days).
 - Discounts, refunds or free delivery, in any form.
 - Payment processing: the TMS sends the payment link.
-- Changing an already booked re-attempt automatically. That goes to a human to avoid double-booking.
+- More than two changes to a saved request. After that a human takes over.
 
 ## Decisions and trade-offs
 | Decision | Why | Cost of the choice |
 |---|---|---|
+| Customers may change a booking twice, with a confirmation each time | Plans change; the TMS replaces the old slot instead of adding one | The courier's plan can move twice |
 | Rules first, LLM only for unclear messages | Cheap, predictable, addresses stay on our server | New phrasings need the LLM or a human |
 | Replies are fixed templates | The agent cannot promise anything it should not | Sounds less natural |
 | Confirm, then write | A wrong reschedule is worse than one extra message | One more step for the customer |

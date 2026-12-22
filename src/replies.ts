@@ -162,6 +162,32 @@ const OPENING: Record<Ndr['reason_code'], Record<Lang, string>> = {
     hinglish: 'delivery ke time cash ready nahi tha. Online pay kar sakte hain, ya cash delivery ke liye din aur time bataiye.',
     ta: 'டெலிவரியின் போது பணம் தயாராக இல்லை. ஆன்லைனில் செலுத்தலாம், அல்லது பண டெலிவரிக்கு நாள், நேரம் சொல்லுங்கள்.' },
 };
+// The courier's remark says exactly what went wrong, so the first question can too.
+// These are our own words: the raw remark is never sent to the customer.
+const OPENING_BY_REMARK: Record<string, Record<Lang, string>> = {
+  'Pincode mismatch': {
+    en: 'the pincode does not match your address. Please send the full address with house number, a landmark and the correct pincode.',
+    hi: 'पिनकोड आपके पते से मेल नहीं खाता। कृपया मकान नंबर, landmark और सही पिनकोड के साथ पूरा पता भेजें।',
+    hinglish: 'pincode aapke address se match nahi karta. Please house number, landmark aur sahi pincode ke saath poora address bhejiye.',
+    ta: 'பின்கோடு உங்கள் முகவரியுடன் பொருந்தவில்லை. வீட்டு எண், landmark, சரியான பின்கோடு உடன் முழு முகவரியை அனுப்புங்கள்.' },
+  'Address incomplete, house number missing': {
+    en: 'the house number is missing from your address. Please send the full address with house number, a landmark and pincode.',
+    hi: 'आपके पते में मकान नंबर नहीं है। कृपया मकान नंबर, landmark और पिनकोड के साथ पूरा पता भेजें।',
+    hinglish: 'aapke address mein house number nahi hai. Please house number, landmark aur pincode ke saath poora address bhejiye.',
+    ta: 'உங்கள் முகவரியில் வீட்டு எண் இல்லை. வீட்டு எண், landmark, பின்கோடு உடன் முழு முகவரியை அனுப்புங்கள்.' },
+  'Could not locate, landmark needed': {
+    en: 'the courier could not find your address and needs a landmark. Please send the full address with house number, a landmark and pincode.',
+    hi: 'कूरियर को आपका पता नहीं मिला, पास का landmark चाहिए। कृपया मकान नंबर, landmark और पिनकोड के साथ पूरा पता भेजें।',
+    hinglish: 'courier ko aapka address nahi mila, landmark chahiye. Please house number, landmark aur pincode ke saath poora address bhejiye.',
+    ta: 'கூரியரால் உங்கள் முகவரியைக் கண்டுபிடிக்க முடியவில்லை, ஒரு landmark தேவை. வீட்டு எண், landmark, பின்கோடு உடன் முழு முகவரியை அனுப்புங்கள்.' },
+  'Customer says not ordered': {
+    en: 'the courier was told this was not ordered. Someone at home may have ordered it. Do you want it? Tell me a day and time, or say cancel.',
+    hi: 'कूरियर को बताया गया कि यह ऑर्डर नहीं किया गया था। हो सकता है घर में किसी ने किया हो। क्या आपको यह चाहिए? दिन और समय बताइए, या "रद्द" लिखिए।',
+    hinglish: 'courier ko bataya gaya ki yeh order nahi kiya tha. Shayad ghar mein kisi ne kiya ho. Kya aapko parcel chahiye? Din aur time bataiye, ya "cancel" likhiye.',
+    ta: 'இது ஆர்டர் செய்யப்படவில்லை என்று கூரியரிடம் சொல்லப்பட்டது. வீட்டில் யாராவது ஆர்டர் செய்திருக்கலாம். உங்களுக்கு வேண்டுமா? நாள் மற்றும் நேரம் சொல்லுங்கள், அல்லது "ரத்து" என்று எழுதுங்கள்.' },
+};
+const openingBody = (ndr: Ndr, lang: Lang) => (OPENING_BY_REMARK[ndr.courier_remark ?? ''] ?? OPENING[ndr.reason_code])[lang];
+
 const HELLO: Record<Lang, string> = {
   en: 'Hi {name}, this is Dellivery for your {brand} order (Rs {amt} cash on delivery):',
   hi: 'नमस्ते {name}, आपके {brand} ऑर्डर (Rs {amt} कैश ऑन डिलीवरी) के लिए Dellivery से संदेश:',
@@ -175,11 +201,11 @@ const FOOTER: Record<Lang, string> = {
 
 export function opening(ndr: Ndr, lang: Lang): string {
   const hello = HELLO[lang].replace('{name}', ndr.customer.name.split(' ')[0]).replace('{brand}', ndr.brand).replace('{amt}', String(ndr.cod_amount));
-  return `${hello} ${OPENING[ndr.reason_code][lang]} ${FOOTER[lang]}`;
+  return `${hello} ${openingBody(ndr, lang)} ${FOOTER[lang]}`;
 }
 
 export const openingQuestion = (ndr: Ndr, lang: Lang) => {
-  const q = OPENING[ndr.reason_code][lang];
+  const q = openingBody(ndr, lang);
   return q[0].toUpperCase() + q.slice(1);
 };
 

@@ -8,7 +8,7 @@ import { detectLang, parseAddress, parseMessage } from './parse.ts';
 import { llmUnderstand } from './llm.ts';
 import { allowedDates, isAllowedDate } from './dates.ts';
 import { confirmText, answer, doneText, formatDate, nudge, opening, openingQuestion, say, statusText } from './replies.ts';
-import { brandConfig } from './config.ts';
+import { brandConfig, firstLanguage } from './config.ts';
 import { log, looksLikeAddress, looksLikeQuestion } from './mask.ts';
 
 const now = () => new Date().toISOString();
@@ -48,7 +48,7 @@ export class Agent {
       }
       const shipment = await this.tmsFor(apiKey).getShipment(ndr.awb);
       const c: Conversation = {
-        id: randomUUID(), apiKey, ndr, testRun, lang: ndr.customer.preferred_language ?? 'en', state: 'open',
+        id: randomUUID(), apiKey, ndr, testRun, lang: firstLanguage(ndr), state: 'open',
         partial: {}, unclearCount: 0, takeover: false, reminded: false, customerReplied: false,
         messages: [], timeline: [{ at: ndr.attempted_at, type: 'delivery_failed', detail: ndr.reason_code }],
         createdAt: now(), lastActivityAt: now(),
@@ -193,6 +193,11 @@ export class Agent {
       return this.reply(c, this.nextStep(c), out);
     }
     if ((u.intent === 'yes' || u.intent === 'no') && !c.pending && c.done) return this.reply(c, statusText(c.done, lang), out);
+    // "Do you still want it?" is a yes/no question, so a plain yes or no is a full answer.
+    if (c.ndr.reason_code === 'CUSTOMER_REFUSED' && !c.done) {
+      if (u.intent === 'yes') return this.collectSlot(c, u, out);
+      if (u.intent === 'no') return this.propose(c, { type: 'rto', reason: 'customer refused' }, out);
+    }
     if (u.intent === 'change_address') {
       c.partial = { wantsAddress: true }; c.pending = undefined; c.state = 'open';
       return this.reply(c, say('askAddress', lang), out);

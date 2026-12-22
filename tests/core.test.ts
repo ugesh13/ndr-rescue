@@ -218,3 +218,28 @@ test('own-order questions, refund plus cancel, and private data', async () => {
   await ask('yes');
   assert.equal(writes.length, 1);
 });
+
+test('the first message uses the city language and the courier remark', async () => {
+  const start = async (over: object) => {
+    const { agent, ndr } = setup('ADDRESS_ISSUE');
+    return (await agent.start('k', { ...ndr, ...over })).messages[0];
+  };
+  const { ndr } = setup('ADDRESS_ISSUE');
+  const noLang = { customer: { ...ndr.customer, preferred_language: null } };
+  assert.match(await start({ ...noLang, address: { ...ndr.address, city: 'Chennai' } }), /வணக்கம்/);
+  assert.match(await start({ ...noLang, address: { ...ndr.address, city: 'Patna' } }), /नमस्ते/);
+  assert.match(await start({ ...noLang, address: { ...ndr.address, city: 'Pune' } }), /^Hi /);
+  const en = { customer: { ...ndr.customer, preferred_language: 'en' as const } };
+  assert.match(await start({ ...en, courier_remark: 'Pincode mismatch' }), /pincode does not match/);
+  assert.match(await start({ ...en, courier_remark: 'Something new' }), /could not find your address/);
+});
+
+test('refused parcel: a plain yes asks for the day, a plain no offers to cancel', async () => {
+  for (const [text, want] of [['yes', /Which day/], ['no', /Shall I cancel/]] as const) {
+    const { agent, ndr, writes } = setup('CUSTOMER_REFUSED');
+    ndr.customer.preferred_language = 'en';
+    const { conversation } = await agent.start('k', ndr);
+    assert.match((await agent.handle(conversation.id, text)).join(' '), want);
+    assert.equal(writes.length, 0);
+  }
+});
