@@ -6,172 +6,131 @@
 <link rel="preload" href="/site/anek-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
 @font-face{font-family:Anek;src:url(/site/anek-latin.woff2) format('woff2');font-weight:100 800;font-stretch:75% 125%;font-display:swap}
-:root{
-  --night:#10263a; --ink:#10302b; --teal:#075e54; --marigold:#ffb347; --mint:#c6e6d7;
-  --spring:cubic-bezier(.2,1.3,.4,1);
-}
+/* Four colours for the whole site: fog, ink, signal orange (the courier's jacket) and white glass. */
+:root{--fog:#dde5ea;--ink:#101c26;--soft:#43535f;--signal:#ff5a1f;--spring:cubic-bezier(.2,1.3,.4,1)}
 *{box-sizing:border-box}
-body{margin:0;font:500 18px/1.5 Anek,system-ui,sans-serif;color:var(--ink);background:var(--mint);overflow-x:hidden}
+body{margin:0;font:500 18px/1.5 Anek,system-ui,sans-serif;color:var(--ink);background:var(--fog);overflow-x:hidden}
 h1,h2,p{margin:0}
-h1,h2{font-weight:800;font-stretch:82%;line-height:.95;letter-spacing:-.015em;text-wrap:balance}
+h1,h2{font-weight:800;font-stretch:80%;line-height:.92;letter-spacing:-.018em;text-wrap:balance}
 a{color:inherit}
 button{font:inherit;color:inherit}
-:focus-visible{outline:3px solid var(--marigold);outline-offset:3px}
+:focus-visible{outline:3px solid var(--signal);outline-offset:3px}
 
-/* ---------- The world: evening at the top of the page, morning at the bottom ---------- */
-main{position:relative;overflow:hidden;background:linear-gradient(#10263a 0,#173650 20%,#4d5f7d 34%,#e39b78 48%,#f6d3a0 60%,#d9e6c8 74%,#c6e6d7 84%)}
-#blocks,#road{position:absolute;inset:0;width:100%;height:100%}
-#road path{fill:none;stroke-linecap:round}
-#courier{position:absolute;left:0;top:0;width:0;height:0;will-change:transform}
-#courier svg{position:absolute;left:-60px;top:-60px;width:120px;height:240px;overflow:visible}
+/* ---------- Behind everything: the 3D scene, and the film on top of it ---------- */
+#scene,#film{position:fixed;inset:0;width:100%;height:100%;height:100lvh}
+#scene{opacity:0;transition:opacity 1s}
+.scene-ready #scene{opacity:1}
+#film{opacity:0;transition:opacity .5s;object-fit:cover;object-position:60% 50%;pointer-events:none}
+.film-on #film{opacity:1}
 
-/* ---------- Glass. --x and --y follow the pointer and move the bright spot ---------- */
-.glass{
-  position:relative;border:1px solid rgba(255,255,255,.7);border-radius:32px;
-  background:radial-gradient(360px circle at var(--x,50%) var(--y,-200px),rgba(255,255,255,.55),transparent),rgba(255,255,255,.5);
-  -webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);
-  box-shadow:0 24px 60px rgba(16,38,58,.18);
-}
-.glass.dark{color:#fff;border-color:rgba(255,255,255,.26);background:radial-gradient(360px circle at var(--x,50%) var(--y,-200px),rgba(255,255,255,.2),transparent),rgba(120,165,200,.16)}
+/* ---------- Glass ---------- */
+.glass{border:1px solid rgba(255,255,255,.9);border-radius:30px;background:rgba(255,255,255,.5);-webkit-backdrop-filter:blur(20px) saturate(1.3);backdrop-filter:blur(20px) saturate(1.3);box-shadow:0 20px 60px rgba(16,28,38,.12)}
 
-/* ---------- Header ---------- */
-header.glass{position:fixed;z-index:5;top:14px;left:50%;transform:translateX(-50%);width:min(1160px,100% - 28px);display:flex;align-items:center;gap:6px;padding:7px 7px 7px 22px;border-radius:30px}
-header b{margin-right:auto;font-weight:700;font-size:19px}
+header{position:fixed;z-index:5;top:14px;left:50%;transform:translateX(-50%);width:min(1240px,100% - 28px);display:flex;align-items:center;gap:6px;padding:7px 7px 7px 22px}
+header b{margin-right:auto;font-weight:750;font-stretch:88%;font-size:20px}
 header a{padding:9px 16px;border-radius:22px;text-decoration:none;transition:background-color .2s}
-header a:hover{background:rgba(255,255,255,.6)}
+header a:hover{background:#fff}
+header a.go{background:var(--ink);color:#fff}
+header a.go:hover{background:var(--signal);color:var(--ink)}
 
-/* ---------- Buttons ---------- */
 .actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
-.btn,header a.go{border:0;cursor:pointer;text-decoration:none;background:var(--teal);color:#fff;transition:background-color .2s,transform .25s var(--spring),font-stretch .25s}
-.btn{padding:15px 26px;border-radius:32px;font-weight:650;font-size:18px;line-height:1.3}
-.btn.light{background:rgba(255,255,255,.85);color:var(--ink)}
-.dark .btn,.hero .btn:not(.light){background:var(--marigold);color:#2b1a02}
-.btn:hover{transform:translateY(-3px);font-stretch:112%}
+.btn{padding:15px 26px;border:0;border-radius:32px;background:var(--signal);color:var(--ink);font-weight:700;line-height:1.3;text-decoration:none;cursor:pointer;transition:font-stretch .25s,transform .25s var(--spring),background-color .2s}
+.btn.light{background:#fff}
+.btn:hover{font-stretch:114%;transform:translateY(-3px)}
 .btn:active{transform:scale(.97)}
-header a.go:hover{background:#0a7a6d}
-.btn:disabled,.reasons button:disabled{cursor:progress;opacity:.65}
+button:disabled{cursor:progress!important;opacity:.6}
 
-/* ---------- Sections. .stop marks where the road passes ---------- */
-section{position:relative;width:min(1160px,100% - 28px);margin:auto;min-height:112vh;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:90px 0}
+/* ---------- Sections ---------- */
+main{position:relative}
+section{width:min(1240px,100% - 40px);margin:auto;min-height:130vh;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:100px 0}
 section.right{align-items:flex-end}
-.panel{width:min(620px,100%);padding:clamp(24px,4vw,46px)}
-.panel h2{font-size:clamp(36px,4.6vw,60px)}
-.panel>p{margin-top:16px;max-width:52ch}
-.stop{position:absolute;top:50%;left:84%;width:0;height:0}
-.right .stop{left:16%}
-.hero{color:#fff;min-height:100svh}
-.hero h1{font-size:clamp(52px,9.2vw,136px);max-width:8.6em}
-.hero p{margin-top:26px;max-width:46ch;font-size:clamp(18px,1.6vw,22px)}
-.hero .stop{top:66%;left:82%}
-
-/* ---------- Reasons: each row starts a test chat ---------- */
-.reasons{list-style:none;margin:26px -14px 0;padding:0}
-.reasons button{display:flex;align-items:baseline;gap:14px;width:100%;padding:12px 14px;border:0;border-radius:16px;background:none;text-align:left;cursor:pointer;font-size:clamp(20px,2.1vw,25px);font-weight:600;font-stretch:88%;line-height:1.25;transition:font-stretch .3s,background-color .2s}
-.reasons span{margin-left:auto;font-size:17px;font-weight:500;font-stretch:100%;opacity:.8}
-.reasons button:hover,.reasons button:focus-visible{font-stretch:118%;background:rgba(255,255,255,.16)}
+.panel{width:min(560px,100%);padding:clamp(24px,3.4vw,42px)}
+h2{font-size:clamp(38px,4.6vw,66px)}
+.panel>p{margin-top:16px;max-width:50ch}
+.hero{min-height:100svh}
+.hero h1{font-size:clamp(54px,8.4vw,136px);max-width:5.2em}
+.hero p{margin-top:26px;max-width:42ch;font-size:clamp(18px,1.5vw,21px)}
 .note{min-height:1.5em;font-size:16px}
 
-/* ---------- Example chat ---------- */
-.langs{display:flex;flex-wrap:wrap;gap:8px;margin:24px 0 18px}
-.langs button{padding:9px 17px;border:1px solid rgba(16,48,43,.3);border-radius:22px;background:none;cursor:pointer;line-height:1.4;transition:background-color .2s,transform .25s var(--spring)}
-.langs button:hover{background:rgba(255,255,255,.7);transform:translateY(-2px)}
-.langs button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:#fff}
+.reasons{list-style:none;margin:22px -14px 0;padding:0}
+.reasons button{display:flex;align-items:baseline;width:100%;padding:12px 14px;border:0;border-radius:16px;background:none;text-align:left;cursor:pointer;font-size:clamp(20px,2vw,26px);font-weight:650;font-stretch:86%;line-height:1.25;transition:font-stretch .3s,background-color .2s}
+.reasons span{margin-left:auto;font-size:17px;font-weight:500;font-stretch:100%}
+.reasons button:hover,.reasons button:focus-visible{font-stretch:116%;background:var(--signal)}
+
+/* ---------- The film: four short steps, each on screen for one screen height ---------- */
+.steps{display:block;min-height:0;padding:0}
+.step{min-height:135vh;display:flex;align-items:center}
+.step .panel{width:min(430px,100%)}
+.step h2{font-size:clamp(34px,3.6vw,52px)}
+
+.langs{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 18px}
+.langs button{padding:8px 17px;border:1px solid rgba(16,28,38,.28);border-radius:22px;background:none;cursor:pointer;line-height:1.4;transition:background-color .2s,transform .25s var(--spring)}
+.langs button:hover{background:#fff;transform:translateY(-2px)}
+.langs button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
 .chat{display:flex;flex-direction:column;gap:9px}
-.chat p{max-width:88%;align-self:flex-start;padding:10px 15px;border:1px solid rgba(255,255,255,.9);border-radius:20px 20px 20px 5px;background:rgba(255,255,255,.72);font-size:16.5px;line-height:1.45;box-shadow:0 2px 10px rgba(7,60,52,.1);transform-origin:0 100%;transition:transform .2s var(--spring)}
-.chat p.me{align-self:flex-end;border-radius:20px 20px 5px 20px;background:rgba(203,247,196,.92);transform-origin:100% 100%}
+.chat p{max-width:88%;align-self:flex-start;padding:10px 15px;border-radius:20px 20px 20px 5px;background:rgba(255,255,255,.85);font-size:16.5px;line-height:1.45;transform-origin:0 100%;transition:transform .2s var(--spring)}
+.chat p.me{align-self:flex-end;border-radius:20px 20px 5px 20px;background:#ffd9c9;transform-origin:100% 100%}
 .chat p:hover{transform:translateY(-2px) scale(1.012)}
 .chat.play p{animation:pop .4s var(--spring) backwards;animation-delay:calc(var(--i)*.28s)}
 @keyframes pop{from{opacity:0;transform:translateY(16px) scale(.88)}}
 
-/* ---------- Rules ---------- */
-.rules{margin:28px 0 0;display:grid;gap:18px}
-.rules dt{font-weight:700;font-size:21px;line-height:1.25}
-.rules dd{margin:3px 0 0;max-width:54ch}
-
-.end{min-height:100vh}
-.end h2{font-size:clamp(48px,8vw,116px);max-width:7em}
-.end>p{margin-top:22px;max-width:44ch;font-size:20px}
-.end .stop{left:82%;top:52%}
-#pin{position:absolute;left:-46px;top:-112px;width:92px;height:116px;transform-origin:50% 100%;transition:transform .5s var(--spring)}
-#pin.wait{transform:scale(.55)}
-footer{position:relative;width:min(1160px,100% - 28px);margin:auto;padding:0 0 34px;font-size:16px}
+.rules{margin:24px 0 0;display:grid;gap:16px}
+.rules dt{font-weight:700;font-size:20px;line-height:1.25}
+.rules dd{margin:2px 0 0}
+.end{min-height:110vh}
+.end h2{font-size:clamp(52px,8.4vw,128px);max-width:5em}
+.end>p{margin-top:22px;max-width:40ch;font-size:20px}
+footer{position:relative;width:min(1240px,100% - 40px);margin:auto;padding:0 0 30px;font-size:16px;color:var(--soft)}
 
 @media(max-width:760px){
-  header.glass{padding-left:18px}
+  header{padding-left:18px}
   header a:not(.go){display:none}
-  section{min-height:0;padding:70px 0}
-  .hero{min-height:100svh;justify-content:flex-start;padding-top:118px}
-  .hero .stop{top:86%;left:98%}
-  .stop{top:-10px;left:90%}
-  .right .stop{top:-10px;left:10%}
-  .end{min-height:100svh}
-  .end .stop{top:82%;left:86%}
-  .end>p{max-width:14em}
-  .reasons button:hover{font-stretch:96%}
+  section{min-height:120vh;padding:46vh 0 40px;justify-content:flex-start}
+  .hero{min-height:100svh;padding:0 0 34px;justify-content:flex-end}
+  .steps{padding:0}
+  .step{align-items:flex-end;padding-bottom:30px}
+  .end{padding-top:52vh}
+  .hero h1{font-size:46px}
+  .reasons button:hover{font-stretch:92%}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style></head><body>
 
-<header class="glass"><b>NDR Rescue</b><a href="#how">How it works</a><a class="go" href="/ops">Ops console</a></header>
+<canvas id="scene" aria-hidden="true"></canvas>
+<canvas id="film" aria-hidden="true"></canvas>
+<header class="glass"><b>NDR Rescue</b><a href="#why">How it works</a><a class="go" href="/ops">Ops console</a></header>
 
-<main id="world">
-  <!-- City blocks, drawn once and repeated -->
-  <svg id="blocks" aria-hidden="true"><defs>
-    <pattern id="city" width="460" height="400" patternUnits="userSpaceOnUse"><g fill="#fff">
-      <rect x="14" y="14" width="190" height="120" rx="14" opacity=".07"/><rect x="228" y="14" width="96" height="190" rx="14" opacity=".1"/>
-      <rect x="348" y="14" width="98" height="120" rx="14" opacity=".06"/><rect x="14" y="158" width="86" height="228" rx="14" opacity=".1"/>
-      <rect x="124" y="158" width="80" height="100" rx="14" opacity=".06"/><rect x="124" y="282" width="200" height="104" rx="14" opacity=".08"/>
-      <rect x="348" y="158" width="98" height="228" rx="14" opacity=".09"/></g></pattern>
-    <pattern id="lamps" width="460" height="400" patternUnits="userSpaceOnUse"><g fill="#ffd98a">
-      <circle cx="60" cy="50" r="3"/><circle cx="262" cy="96" r="3"/><circle cx="404" cy="230" r="3"/><circle cx="160" cy="330" r="3"/><circle cx="48" cy="300" r="2"/><circle cx="300" cy="170" r="2"/></g></pattern>
-    <linearGradient id="dusk" x1="0" x2="0" y1="0" y2="1"><stop offset=".6" stop-color="#fff"/><stop offset="1"/></linearGradient>
-    <mask id="evening"><rect width="100%" height="36%" fill="url(#dusk)"/></mask></defs>
-    <rect width="100%" height="100%" fill="url(#city)"/><rect width="100%" height="36%" fill="url(#lamps)" mask="url(#evening)" opacity=".75"/>
-  </svg>
-
-  <!-- The road. The script fills in the shape of these three paths. -->
-  <svg id="road" aria-hidden="true">
-    <defs><linearGradient id="asphalt" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#3a5872"/><stop offset=".34" stop-color="#7d8aa2"/><stop offset=".55" stop-color="#fbe6cb"/><stop offset=".85" stop-color="#f4fbf6"/></linearGradient></defs>
-    <path stroke="url(#asphalt)" stroke-width="58"/>
-    <path stroke="#fff" stroke-opacity=".75" stroke-width="4" stroke-dasharray="4 20"/>
-    <path id="done" stroke="#ff9d2e" stroke-width="7"/>
-  </svg>
-
-  <!-- The delivery scooter seen from above -->
-  <div id="courier" aria-hidden="true"><svg viewBox="-60 -60 120 240">
-    <defs><linearGradient id="beam" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#ffe9a8" stop-opacity=".75"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/></linearGradient></defs>
-    <path id="light" d="M-7 34L-46 170H46L7 34z" fill="url(#beam)"/>
-    <rect x="-7" y="-34" width="14" height="78" rx="7" fill="#1d2b36"/><rect x="-23" y="22" width="46" height="7" rx="3.5" fill="#1d2b36"/>
-    <circle cy="6" r="13" fill="#e2603b"/><circle cy="8" r="7" fill="#fff" opacity=".35"/>
-    <rect x="-22" y="-48" width="44" height="40" rx="6" fill="#d9a066"/><path d="M-5-48H5V-8H-5z" fill="#f2d3a8"/>
-  </svg></div>
-
-  <section class="hero">
-    <i class="stop"></i>
+<main>
+  <section class="hero" data-pose="stuck">
     <h1>A missed delivery, fixed in one chat.</h1>
     <p>When a courier can't deliver, NDR Rescue messages the customer, agrees a new day or address, and updates the courier's system.</p>
     <div class="actions"><a class="btn" href="/ops">Open the ops console</a><button class="btn light" data-chat="CUSTOMER_NOT_REACHABLE">Start a test chat</button></div>
     <p class="note" role="status"></p>
   </section>
 
-  <section class="right" id="how">
-    <i class="stop"></i>
-    <div class="panel glass dark">
-      <h2>Five reasons a parcel goes back</h2>
+  <section class="right" id="why" data-pose="reasons">
+    <div class="panel glass">
+      <h2>Five reasons a parcel gets stuck</h2>
       <p>Counted from the 2,000 failed deliveries in the pilot data. Pick one to start a test chat as that customer.</p>
       <ul class="reasons">
-        <li><button data-chat="CUSTOMER_NOT_REACHABLE">Nobody answered<span>757</span></button></li>
-        <li><button data-chat="ADDRESS_ISSUE">The address was wrong<span>462</span></button></li>
-        <li><button data-chat="FUTURE_DELIVERY_REQUESTED">They wanted another day<span>270</span></button></li>
-        <li><button data-chat="CUSTOMER_REFUSED">They refused it<span>266</span></button></li>
-        <li><button data-chat="COD_NOT_READY">The cash wasn't ready<span>245</span></button></li>
+        <li><button data-shard="0" data-chat="CUSTOMER_NOT_REACHABLE">Nobody answered<span>757</span></button></li>
+        <li><button data-shard="1" data-chat="ADDRESS_ISSUE">The address was wrong<span>462</span></button></li>
+        <li><button data-shard="2" data-chat="FUTURE_DELIVERY_REQUESTED">They wanted another day<span>270</span></button></li>
+        <li><button data-shard="3" data-chat="CUSTOMER_REFUSED">They refused it<span>266</span></button></li>
+        <li><button data-shard="4" data-chat="COD_NOT_READY">The cash wasn't ready<span>245</span></button></li>
       </ul>
       <p class="note" role="status"></p>
     </div>
   </section>
 
-  <section>
-    <i class="stop"></i>
+  <section class="steps" id="steps" data-pose="film">
+    <div class="step"><div class="panel glass"><h2>The courier leaves with the parcel</h2><p>The delivery is marked as failed, and that reaches NDR Rescue.</p></div></div>
+    <div class="step"><div class="panel glass"><h2>The customer gets a message</h2><p>It says what went wrong and asks for a day and a time that suits them.</p></div></div>
+    <div class="step"><div class="panel glass"><h2>They say yes, and it's booked</h2><p>The plan is repeated back first. Nothing is written to the courier's system without that yes.</p></div></div>
+    <div class="step"><div class="panel glass"><h2>The parcel goes out again</h2><p>The courier has the new day, time or address in the same system they already use.</p></div></div>
+  </section>
+
+  <section data-pose="languages">
     <div class="panel glass">
       <h2>It writes the way they do</h2>
       <p>English, Hinglish, Hindi or Tamil. Reply in another one and it switches with you.</p>
@@ -180,12 +139,11 @@ footer{position:relative;width:min(1160px,100% - 28px);margin:auto;padding:0 0 3
     </div>
   </section>
 
-  <section class="right">
-    <i class="stop"></i>
+  <section class="right" data-pose="person">
     <div class="panel glass">
-      <h2>Nothing is booked without a yes</h2>
+      <h2>When it's stuck, a person steps in</h2>
+      <p>Chats the agent can't finish are marked for the ops team, who can read everything, take over, reply and hand it back.</p>
       <dl class="rules">
-        <div><dt>It repeats the plan back</dt><dd>The new day, address or return is written to the courier's system only after the customer confirms.</dd></div>
         <div><dt>It can't make promises</dt><dd>Replies are fixed sentences, so it never offers a discount or a refund.</dd></div>
         <div><dt>It keeps addresses private</dt><dd>Phone numbers and addresses are held back from the AI model.</dd></div>
         <div><dt>STOP means stop</dt><dd>One word ends the messages.</dd></div>
@@ -193,26 +151,17 @@ footer{position:relative;width:min(1160px,100% - 28px);margin:auto;padding:0 0 3
     </div>
   </section>
 
-  <section>
-    <i class="stop"></i>
-    <div class="panel glass">
-      <h2>When it's stuck, a person steps in</h2>
-      <p>Chats the agent can't finish are marked for the ops team. They can read the whole conversation, take over, reply as themselves, and hand it back.</p>
-      <div class="actions"><a class="btn" href="/ops">Open the ops console</a></div>
-    </div>
-  </section>
-
-  <section class="end">
-    <i class="stop" id="last"><svg id="pin" class="wait" viewBox="0 0 92 116" aria-hidden="true"><path d="M46 114C18 78 4 64 4 44a42 42 0 0184 0c0 20-14 34-42 70z" fill="#e2603b"/><circle cx="46" cy="44" r="17" fill="#fff"/></svg></i>
+  <section class="end" data-pose="end">
     <h2>Try it from both sides.</h2>
     <p>Answer as the customer, then open the console and see what the ops team sees.</p>
     <div class="actions"><button class="btn" data-chat="CUSTOMER_NOT_REACHABLE">Start a test chat</button><a class="btn light" href="/ops">Open the ops console</a></div>
     <p class="note" role="status"></p>
   </section>
-  <footer>A demo built for India AI Open. It uses a test courier system, not real parcels.</footer>
 </main>
+<footer>A demo built for India AI Open. It uses a test courier system, not real parcels.<span id="credit" hidden> The courier film is AI-generated.</span></footer>
 
 <script src="/site/lenis.min.js"></script>
+<script type="module" src="/site/scene.min.js"></script>
 <script>
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -220,66 +169,42 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // ---------- Smooth scrolling (Lenis library) ----------
 if (!calm && window.Lenis) new Lenis({ autoRaf: true, anchors: true });
 
-// ---------- The road ----------
-const world = $('#world'), done = $('#done'), courier = $('#courier');
-let table = [];          // points along the road: { y, x, angle, length }
-let total = 0;           // length of the whole road
-let at = 0;              // where the scooter is now (y on the page)
-let moving = false;
+// ---------- The film: scrolling picks which picture of the film to show ----------
+const FRAMES = 0;        // how many pictures are in /site/film/. 0 = no film yet, the 3D scene shows instead
+const film = $('#film'), pen = film.getContext('2d'), steps = $('#steps');
+const pictures = [];     // pictures that have finished loading
+let shown = -1, loading = false;
 
-// Joins the .stop markers with smooth curves. They only ever go down, so each y has one x.
-function buildRoad() {
-  const box = world.getBoundingClientRect();
-  const stops = $$('.stop').map((s) => { const r = s.getBoundingClientRect(); return { x: r.left - box.left, y: r.top - box.top }; });
-  let d = `M${stops[0].x} -40 L${stops[0].x} ${stops[0].y}`;
-  for (let i = 1; i < stops.length; i++) {
-    const a = stops[i - 1], b = stops[i], middle = (a.y + b.y) / 2;
-    d += ` C${a.x} ${middle} ${b.x} ${middle} ${b.x} ${b.y}`;
-  }
-  $$('#road path').forEach((p) => p.setAttribute('d', d));
-  total = done.getTotalLength();
-  table = Array.from({ length: 401 }, (_, i) => { const p = done.getPointAtLength(total * i / 400); return { x: p.x, y: p.y, length: total * i / 400 }; });
-  done.style.strokeDasharray = total;
-  place();
+// Loads every 8th picture first, then fills the gaps, so scrolling works early on slow phones.
+async function loadFilm() {
+  loading = true;
+  const order = [];
+  for (const gap of [8, 4, 2, 1]) for (let i = 0; i < FRAMES; i += gap) if (!order.includes(i)) order.push(i);
+  const worker = async () => {
+    while (order.length) {
+      const i = order.shift(), img = new Image();
+      img.src = `/site/film/${String(i + 1).padStart(3, '0')}.webp`;
+      try { await img.decode(); pictures[i] = img; if (i === 0 || i === shown) { shown = -1; showFilm(); } } catch { /* a missing picture is skipped */ }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
 }
 
-// Puts the scooter on the road at height `at` and paints the road behind it orange.
-function place() {
-  let i = table.findIndex((p) => p.y >= at);
-  if (i < 0) i = table.length - 1;
-  const b = table[Math.max(i, 1)], a = table[Math.max(i, 1) - 1];
-  const part = Math.min(1, Math.max(0, (at - a.y) / (b.y - a.y || 1)));
-  const x = a.x + (b.x - a.x) * part, length = a.length + (b.length - a.length) * part;
-  const angle = Math.atan2(a.x - b.x, b.y - a.y);
-  courier.style.transform = `translate(${x}px,${Math.min(at, b.y)}px) rotate(${angle}rad)`;
-  done.style.strokeDashoffset = total - length;
-  $('#light').style.opacity = Math.max(0, 1 - length / total * 2.2);   // headlight fades as morning comes
-  $('#pin').classList.toggle('wait', length < total - 130);
+function showFilm() {
+  if (!FRAMES) return;
+  const r = steps.getBoundingClientRect();
+  if (!loading && r.top < innerHeight * 3) loadFilm();
+  const on = r.top < innerHeight * .5 && r.bottom > innerHeight * .5 && pictures[0];
+  document.body.classList.toggle('film-on', Boolean(on));
+  const progress = Math.min(1, Math.max(0, (innerHeight * .5 - r.top) / r.height));
+  let i = Math.round(progress * (FRAMES - 1));
+  while (i > 0 && !pictures[i]) i--;                 // not loaded yet: use the nearest earlier one
+  if (!pictures[i] || i === shown) return;
+  shown = i;
+  if (film.width !== pictures[i].width) { film.width = pictures[i].width; film.height = pictures[i].height; }
+  pen.drawImage(pictures[i], 0, 0);
 }
-
-// Moves the scooter a little closer to its target on every frame until it gets there.
-function drive() {
-  const first = $('.stop').getBoundingClientRect().top + scrollY;
-  const end = table.at(-1).y - 90;                 // park just before the pin
-  const bottom = document.documentElement.scrollHeight - innerHeight;
-  // At the very bottom of the page the scooter always reaches its parking spot.
-  const target = scrollY >= bottom - 4 ? end : Math.min(end, Math.max(first, scrollY + innerHeight * .6));
-  const gap = target - at;
-  at = calm || Math.abs(gap) < .5 ? target : at + gap * .09;
-  place();
-  moving = at !== target;
-  if (moving) requestAnimationFrame(drive);
-}
-const go = () => { if (!moving) { moving = true; requestAnimationFrame(drive); } };
-addEventListener('scroll', go, { passive: true });
-new ResizeObserver(() => { buildRoad(); go(); }).observe(world);
-
-// ---------- The bright spot on glass follows the pointer ----------
-if (matchMedia('(hover: hover)').matches) for (const g of $$('.glass')) g.addEventListener('pointermove', (e) => {
-  const r = g.getBoundingClientRect();
-  g.style.setProperty('--x', e.clientX - r.left + 'px');
-  g.style.setProperty('--y', e.clientY - r.top + 'px');
-});
+if (FRAMES) { $('#credit').hidden = false; addEventListener('scroll', showFilm, { passive: true }); showFilm(); }
 
 // ---------- Example chat: the agent's lines are its real templates from src/replies.ts ----------
 const CHATS = {

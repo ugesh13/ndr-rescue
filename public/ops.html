@@ -2,70 +2,112 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NDR ops console</title>
 <style>
 @font-face{font-family:Anek;src:url(/site/anek-latin.woff2) format('woff2');font-weight:100 800;font-stretch:75% 125%;font-display:swap}
-:root{--ink:#10302b;--soft:#3f5f59;--teal:#075e54;--glass:rgba(255,255,255,.62)}
+/* Same four colours as the landing page. Orange is kept for one meaning here: a person is needed. */
+:root{--fog:#dde5ea;--ink:#101c26;--soft:#43535f;--signal:#ff5a1f;--line:rgba(16,28,38,.12)}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;font:500 15.5px/1.45 Anek,system-ui,sans-serif;color:var(--ink);background:linear-gradient(160deg,#f6d3a0,#d9e6c8 32%,#bfe0d2 60%,#9fcfd6) fixed}
-header,.card,.panel,.bar.tools{background:var(--glass);border:1px solid rgba(255,255,255,.85);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);box-shadow:0 6px 24px rgba(16,48,43,.09)}
-header{display:flex;align-items:center;gap:16px;margin:14px 20px 0;padding:10px 12px 10px 20px;border-radius:26px}
-header a,h1{white-space:nowrap}
-h1{margin:0 auto 0 0;font-size:21px;font-weight:750;font-stretch:88%}
-header a{padding:7px 15px;border-radius:18px;text-decoration:none;color:inherit;transition:background-color .2s}
-header a:hover{background:#fff}
-main{padding:14px 20px 20px;display:grid;gap:14px}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
-.card{padding:13px 18px 9px;border-radius:20px;transition:transform .25s cubic-bezier(.2,1.3,.4,1),background-color .2s}
-.card:hover{transform:translateY(-4px);background:rgba(255,255,255,.85)}
-.card b{display:block;font-size:36px;font-weight:750;font-stretch:80%;line-height:1.15}
-.bar{display:flex;flex-wrap:wrap;gap:9px;align-items:center}
-.bar.tools{padding:10px;border-radius:24px}
-.gap{margin-left:auto}
-select,input,button{font:inherit;color:inherit;min-height:42px;padding:6px 13px;border:1px solid rgba(16,48,43,.25);border-radius:14px;background:rgba(255,255,255,.75);transition:background-color .2s,transform .2s}
-select{max-width:176px}
-select:hover,input:hover{background:#fff}
-button{cursor:pointer;padding:6px 18px;font-weight:650;color:#fff;background:var(--teal);border-color:var(--teal)}
-button:hover{background:#0a7a6d;transform:translateY(-2px)}
-button:disabled{opacity:.6;cursor:progress;transform:none}
-:focus-visible{outline:3px solid #d9791a;outline-offset:2px}
-.cols{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px;align-items:start}
-.panel{padding:8px 14px 14px;border-radius:24px}
-.scroll{overflow:auto;height:max(420px,100vh - 292px)}
-table{width:100%;border-collapse:collapse}
-th,td{text-align:left;padding:10px;border-bottom:1px solid rgba(16,48,43,.1)}
-th{font-weight:700}
-tbody tr{cursor:pointer;transition:background-color .15s}
-tbody tr:hover{background:rgba(255,255,255,.75)}
-tbody tr.on{background:#fff}
-.pill{display:inline-block;padding:1px 11px;border-radius:12px;background:rgba(16,48,43,.09);white-space:nowrap}
-.pill.resolved{background:#bdebc6}.pill.needs_ops{background:#ffd08f}.pill.confirming{background:#cfe3fb}
-.m{padding:9px 13px;border-radius:16px 16px 16px 5px;background:rgba(255,255,255,.85);margin:8px 40px 8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
-.customer{background:#cbf7c4;margin:8px 0 8px 40px;border-radius:16px 16px 5px 16px}.ops{background:#ffe2b4}
-h3{font-size:21px;font-weight:700;font-stretch:88%;margin:12px 0}h4{margin:20px 0 6px;font-size:17px}
-#detail a{color:var(--teal);margin-right:16px}
-small{font-size:inherit;color:var(--soft)}
-@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}.scroll{height:auto;max-height:70vh}.gap{margin-left:0}.tools>*{flex:1 1 140px;max-width:none}main{padding:12px}header{margin:12px 12px 0}}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;gap:12px;padding:12px 16px 16px;font:500 15.5px/1.4 Anek,system-ui,sans-serif;color:var(--ink);background:radial-gradient(900px 600px at 85% -10%,#fff,transparent),radial-gradient(800px 700px at 0 100%,#c4d3dd,transparent),var(--fog);background-attachment:fixed}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--signal);outline-offset:2px}
+.glass{border:1px solid rgba(255,255,255,.9);border-radius:22px;background:rgba(255,255,255,.55);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 10px 34px rgba(16,28,38,.08)}
+.field{min-height:40px;padding:5px 12px;border:1px solid var(--line);border-radius:13px;background:rgba(255,255,255,.8)}
+.field:hover{background:#fff}
+.btn{min-height:40px;padding:5px 17px;border:0;border-radius:20px;background:var(--ink);color:#fff;font-weight:650;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;transition:background-color .2s,color .2s}
+.btn:hover{background:var(--signal);color:var(--ink)}
+.btn.light{background:#fff;color:var(--ink)}.btn.light:hover{background:var(--signal)}
+.btn:disabled{opacity:.55;cursor:progress}
+
+header{display:flex;flex-wrap:wrap;align-items:center;gap:9px;padding:9px 10px 9px 20px}
+h1{margin:0 auto 0 0;font-size:22px;font-weight:780;font-stretch:84%}
+h1 a{color:inherit;text-decoration:none}
+#status{color:var(--soft)}#status:empty{display:none}
+
+#cards{display:grid;grid-template-columns:repeat(6,1fr)}
+.card{padding:11px 20px 7px;border-left:1px solid var(--line)}
+.card:first-child{border:0}
+.card b{display:block;font-size:42px;font-weight:780;font-stretch:78%;line-height:1.05}
+.card span{color:var(--soft)}
+.card.alert b{color:#c2380a}
+
+/* ---------- Work area: list on the left, one conversation on the right ---------- */
+.work{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(340px,440px) minmax(0,1fr);gap:12px;height:max(460px,100vh - 196px)}
+.work>*{min-height:0;height:100%}
+#list{display:flex;flex-direction:column;overflow:hidden}
+.filters{padding:12px;display:grid;gap:9px;border-bottom:1px solid var(--line)}
+#tabs{display:flex;flex-wrap:wrap;gap:4px}
+#tabs button{padding:4px 11px;border:0;border-radius:14px;background:none;cursor:pointer;transition:background-color .15s}
+#tabs button:hover{background:#fff}
+#tabs button[aria-pressed=true]{background:var(--ink);color:#fff}
+#tabs i{font-style:normal;opacity:.7;margin-left:5px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.two>*{min-width:0;width:100%}
+#rows{flex:1;overflow-y:auto;padding:6px}
+.row{display:grid;grid-template-columns:1fr auto;gap:1px 10px;width:100%;padding:10px 12px;border:0;border-radius:15px;background:none;text-align:left;cursor:pointer;transition:background-color .15s,transform .15s}
+.row:hover{background:rgba(255,255,255,.75);transform:translateX(3px)}
+.row[aria-current=true]{background:#fff;box-shadow:0 3px 14px rgba(16,28,38,.1)}
+.row b{font-size:17px;font-weight:680}
+.row span{color:var(--soft)}
+.row>:nth-child(2n){text-align:right}
+.pill{justify-self:end;align-self:start;padding:0 10px;border-radius:11px;background:rgba(16,28,38,.09);color:var(--ink)!important;white-space:nowrap}
+.pill.needs_ops{background:var(--signal)}
+.pill.resolved{background:#fff;box-shadow:inset 0 0 0 1.5px var(--ink)}
+.empty{padding:26px 18px;color:var(--soft)}
+
+#detail{display:flex;flex-direction:column;overflow:hidden}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:13px 16px;border-bottom:1px solid var(--line)}
+.top div{margin-right:auto}
+h2{margin:0;font-size:25px;font-weight:760;font-stretch:84%;line-height:1.15}
+.need{padding:9px 18px;background:var(--signal);font-weight:650}
+.body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 270px}
+.talk{overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:7px}
+.m{max-width:78%;align-self:flex-start;padding:8px 13px;border-radius:17px 17px 17px 5px;background:#fff;white-space:pre-wrap;overflow-wrap:anywhere}
+.m small{display:block;font-size:13px;color:var(--soft)}
+.m.customer{align-self:flex-end;border-radius:17px 17px 5px 17px;background:#ffd9c9}
+.m.ops{background:var(--ink);color:#fff}.m.ops small{color:#c3d0d9}
+.log{overflow-y:auto;margin:0;padding:16px;border-left:1px solid var(--line);list-style:none}
+.log li{padding:0 0 13px 15px;border-left:2px solid var(--line);position:relative;overflow-wrap:anywhere}
+.log li::before{content:"";position:absolute;left:-6px;top:5px;width:10px;height:10px;border-radius:50%;background:var(--ink)}
+.log li.handed_to_ops::before,.log li.delivery_failed::before{background:var(--signal)}
+.log span{display:block;color:var(--soft)}
+.reply{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}
+.reply input{flex:1;min-width:0}
+
+@media(max-width:1000px){
+  #cards{grid-template-columns:repeat(3,1fr)}.card:nth-child(4){border-left:0}
+  .work{grid-template-columns:minmax(0,1fr);grid-template-rows:none;height:auto}
+  .work>*{height:auto}#rows{max-height:52vh}
+  .body{grid-template-columns:minmax(0,1fr)}.talk{max-height:60vh}.log{border:0;border-top:1px solid var(--line)}
+}
+@media(max-width:560px){header>*{flex:1 1 130px;min-width:0}h1{flex-basis:100%}.card{padding:9px 12px 5px}.card b{font-size:32px}.btn{justify-content:center}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
-<header><h1>NDR Rescue ops console</h1><a href="/">Home page</a></header>
-<main>
-  <div class="cards" id="cards"></div>
-  <div class="bar tools">
-    <select id="state" aria-label="Filter by status"><option value="">All statuses</option><option>open</option><option>confirming</option><option>resolved</option><option>needs_ops</option><option>closed</option><option>opted_out</option></select>
-    <select id="reason" aria-label="Filter by reason"><option value="">All reasons</option><option>CUSTOMER_NOT_REACHABLE</option><option>ADDRESS_ISSUE</option><option>CUSTOMER_REFUSED</option><option>FUTURE_DELIVERY_REQUESTED</option><option>COD_NOT_READY</option></select>
-    <input id="search" placeholder="Search AWB or brand" aria-label="Search">
-    <button id="pull" class="gap">Contact 3 open NDRs</button>
-    <select id="demoReason" aria-label="Demo reason"><option>CUSTOMER_NOT_REACHABLE</option><option>ADDRESS_ISSUE</option><option>CUSTOMER_REFUSED</option><option>FUTURE_DELIVERY_REQUESTED</option><option>COD_NOT_READY</option></select>
-    <select id="demoLang" aria-label="Demo language"><option>en</option><option>hinglish</option><option>hi</option><option>ta</option></select>
-    <button id="demo">Create test NDR</button>
-    <small id="status"></small>
+<header class="glass">
+  <h1><a href="/">NDR Rescue</a> ops console</h1>
+  <span id="status" role="status"></span>
+  <select class="field" id="demoReason" aria-label="Test NDR reason"></select>
+  <select class="field" id="demoLang" aria-label="Test NDR language"><option value="en">English</option><option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="ta">Tamil</option></select>
+  <button class="btn light" id="demo">Create test NDR</button>
+  <button class="btn" id="pull">Contact 3 open NDRs</button>
+</header>
+<div class="glass" id="cards"></div>
+<div class="work">
+  <div class="glass" id="list">
+    <div class="filters">
+      <div id="tabs" role="group" aria-label="Filter by status"></div>
+      <div class="two"><select class="field" id="reason" aria-label="Filter by reason"><option value="">All reasons</option></select><input class="field" id="search" type="search" placeholder="Name, AWB or brand" aria-label="Search"></div>
+    </div>
+    <div id="rows"></div>
   </div>
-  <div class="cols">
-    <div class="panel scroll"><table><thead><tr><th>AWB</th><th>Brand</th><th>Reason</th><th>Status</th><th>Outcome</th></tr></thead><tbody id="rows"></tbody></table></div>
-    <div class="panel scroll" id="detail"><small>Select a conversation.</small></div>
-  </div>
-</main>
+  <div class="glass" id="detail"><p class="empty">Choose a conversation to read it, take over or see what happened.</p></div>
+</div>
 <script>
 const $ = (id) => document.getElementById(id);
-let data = { metrics: {}, conversations: [] }, selected = null, lastDetail = '';
+let data = { metrics: {}, conversations: [] }, selected = null, lastDetail = '', tab = '';
+// Plain words for the codes the TMS and the agent use.
+const REASONS = { CUSTOMER_NOT_REACHABLE: 'Not reachable', ADDRESS_ISSUE: 'Address issue', CUSTOMER_REFUSED: 'Refused', FUTURE_DELIVERY_REQUESTED: 'Wants another day', COD_NOT_READY: 'Cash not ready' };
+const STATES = { needs_ops: 'Needs ops', open: 'Open', confirming: 'Confirming', resolved: 'Resolved', opted_out: 'Opted out', closed: 'Closed' };
+const OUTCOMES = { reattempt: 'New delivery slot', address_update: 'New address', prepaid: 'Switched to prepaid', rto: 'Return to seller', opt_out: 'Opted out' };
+const FROM = { agent: 'Agent', customer: 'Customer', ops: 'Ops team' };
+
 // Always textContent, never innerHTML: customer messages are untrusted.
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
 async function api(path, body) {
@@ -75,41 +117,77 @@ async function api(path, body) {
   return j;
 }
 const status = (c) => (c.handoff ? 'needs_ops' : c.state);
+const words = (code) => { const s = String(code).replaceAll('_', ' '); return s[0].toUpperCase() + s.slice(1); };
+function ago(time) {
+  const min = Math.round((Date.now() - Date.parse(time)) / 60000);
+  return min < 1 ? 'now' : min < 60 ? min + ' min' : min < 1440 ? Math.round(min / 60) + ' h' : Math.round(min / 1440) + ' d';
+}
+
+// ---------- Numbers, tabs and list ----------
 function render() {
   const m = data.metrics;
   $('cards').replaceChildren(...[['Contacted', m.contacted], ['Resolved', m.resolved], ['Rescued %', m.rescuedPct], ['Median minutes to resolve', m.medianMinutesToResolve ?? '-'], ['Needs ops', m.needsOps], ['Rs per rescue', m.inrPerRescue ?? '-']]
-    .map(([label, v]) => { const c = el('div', null, 'card'); c.append(el('small', label), el('b', v ?? 0)); return c; }));
-  const q = $('search').value.toLowerCase();
-  $('rows').replaceChildren(...data.conversations
-    .filter((c) => (!$('state').value || status(c) === $('state').value) && (!$('reason').value || c.ndr.reason_code === $('reason').value) && (c.ndr.awb + c.ndr.brand).toLowerCase().includes(q))
-    .map((c) => {
-      const tr = el('tr', null, c.id === selected ? 'on' : '');
-      tr.append(...[c.ndr.awb, c.ndr.brand, c.ndr.reason_code, null, c.outcome ?? ''].map((v) => el('td', v)));
-      tr.children[3].append(el('span', status(c) + (c.takeover ? ' (human)' : ''), 'pill ' + status(c)));
-      tr.addEventListener('click', () => { selected = c.id; lastDetail = ''; render(); });
-      return tr;
-    }));
+    .map(([label, v]) => { const c = el('div', null, 'card' + (label === 'Needs ops' && v ? ' alert' : '')); c.append(el('b', v ?? 0), el('span', label)); return c; }));
+
+  $('tabs').replaceChildren(...[['', 'All'], ...Object.entries(STATES)].map(([key, label]) => {
+    const b = el('button', label);
+    b.append(el('i', data.conversations.filter((c) => !key || status(c) === key).length));
+    b.setAttribute('aria-pressed', tab === key);
+    b.addEventListener('click', () => { tab = key; render(); });
+    return b;
+  }));
+
+  const q = $('search').value.trim().toLowerCase();
+  const list = data.conversations.filter((c) => (!tab || status(c) === tab) && (!$('reason').value || c.ndr.reason_code === $('reason').value)
+    && [c.ndr.awb, c.ndr.brand, c.ndr.customer.name].join(' ').toLowerCase().includes(q));
+  $('rows').replaceChildren(...list.map((c) => {
+    const row = el('button', null, 'row');
+    row.setAttribute('aria-current', c.id === selected);
+    row.append(el('b', c.ndr.customer.name), el('span', STATES[status(c)] + (c.takeover ? ' (human)' : ''), 'pill ' + status(c)),
+      el('span', `${c.ndr.brand}, ${REASONS[c.ndr.reason_code] ?? c.ndr.reason_code}`), el('span', ago(c.lastActivityAt)),
+      el('span', c.ndr.awb), el('span', c.outcome ? OUTCOMES[c.outcome] ?? c.outcome : ''));
+    row.addEventListener('click', () => { selected = c.id; lastDetail = ''; render(); });
+    return row;
+  }));
+  if (!list.length) $('rows').append(el('p', data.conversations.length ? 'No conversation matches these filters.' : 'No conversations yet. Create a test NDR to start one.', 'empty'));
   detail();
 }
+
+// ---------- One conversation ----------
 function detail() {
   const c = data.conversations.find((x) => x.id === selected);
   if (!c) return;
   const sig = JSON.stringify([c.id, c.messages.length, c.timeline.length, c.takeover, c.state, c.handoff]);
   if (sig === lastDetail) return;           // do not wipe what ops is typing
   lastDetail = sig;
-  const link = el('a', 'Open customer chat'); link.href = '/chat?id=' + c.id; link.target = '_blank';
-  const take = el('button', c.takeover ? 'Hand back to agent' : 'Take over');
+
+  const top = el('div', null, 'top'), who = el('div');
+  who.append(el('h2', c.ndr.customer.name), el('span', `${c.ndr.awb}, ${c.ndr.brand}, phone ${c.ndr.customer.phone}`));
+  const link = el('a', 'Open customer chat', 'btn light'); link.href = '/chat?id=' + c.id; link.target = '_blank';
+  const take = el('button', c.takeover ? 'Hand back to agent' : 'Take over', 'btn');
   take.addEventListener('click', () => act('takeover', { on: !c.takeover }));
-  const form = el('form', null, 'bar');
-  const input = el('input'); input.placeholder = 'Reply as ops'; input.setAttribute('aria-label', 'Reply as ops');
-  form.append(input, el('button', 'Send'));
-  form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) act('message', { text: input.value }); });
-  const nodes = [el('h3', `${c.ndr.awb} · ${c.ndr.customer.name} · ${c.ndr.customer.phone}`), link, take, ...(c.handoff ? [el('div', 'Needs ops: ' + c.handoff, 'm ops')] : []),
-    ...c.messages.map((m) => el('div', `${m.from}: ${m.text}`, 'm ' + m.from))];
-  if (c.takeover) nodes.push(form);
-  nodes.push(el('h4', 'Timeline'), ...c.timeline.map((t) => el('div', `${new Date(t.at).toLocaleString('en-IN')}  ${t.type}  ${t.detail}`)));
+  top.append(who, link, take);
+
+  const talk = el('div', null, 'talk');
+  talk.append(...c.messages.map((m) => { const b = el('div', null, 'm ' + m.from); b.append(el('small', FROM[m.from]), m.text); return b; }));
+  const events = el('ol', null, 'log');
+  events.append(...c.timeline.map((t) => { const li = el('li', words(t.type), t.type); li.append(el('span', t.detail), el('span', new Date(t.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))); return li; }));
+  const body = el('div', null, 'body');
+  body.append(talk, events);
+
+  const nodes = [top, ...(c.handoff ? [el('div', 'Needs ops: ' + c.handoff, 'need')] : []), body];
+  if (c.takeover) {
+    const form = el('form', null, 'reply'), input = el('input', null, 'field');
+    input.placeholder = 'Reply as ops'; input.setAttribute('aria-label', 'Reply as ops');
+    form.append(input, el('button', 'Send', 'btn'));
+    form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) act('message', { text: input.value }); });
+    nodes.push(form);
+  }
   $('detail').replaceChildren(...nodes);
+  talk.scrollTop = talk.scrollHeight;
 }
+
+// ---------- Talking to the server ----------
 async function act(action, body) {
   try { await api(`/api/ops/conversations/${selected}/${action}`, body); await load(); } catch (e) { $('status').textContent = e.message; }
 }
@@ -117,13 +195,14 @@ async function load() {
   try { data = await api('/api/ops/conversations'); render(); } catch (e) { $('status').textContent = e.message; }
 }
 async function run(button, path, body) {
-  button.disabled = true; $('status').textContent = 'Working (the TMS is slow)...';
+  button.disabled = true; $('status').textContent = 'Working, the TMS is slow…';
   try { const r = await api(path, body); if (r.id) selected = r.id; $('status').textContent = 'Done'; }
   catch (e) { $('status').textContent = e.message; }
   button.disabled = false; load();
 }
+for (const [code, label] of Object.entries(REASONS)) for (const id of ['reason', 'demoReason']) $(id).append(new Option(label, code));
 $('pull').addEventListener('click', (e) => run(e.target, '/api/ops/pull', { limit: 3 }));
 $('demo').addEventListener('click', (e) => run(e.target, '/api/ops/demo', { reason_code: $('demoReason').value, language: $('demoLang').value }));
-for (const id of ['state', 'reason', 'search']) $(id).addEventListener('input', render);
+for (const id of ['reason', 'search']) $(id).addEventListener('input', render);
 load(); setInterval(load, 4000);
 </script></body></html>
