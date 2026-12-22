@@ -6,6 +6,7 @@ header{background:#075e54;color:#fff;padding:14px 16px;font-weight:600}
 #log{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
 .m{max-width:80%;padding:8px 12px;border-radius:8px;background:#fff;white-space:pre-wrap;line-height:1.4}
 .customer{align-self:flex-end;background:#dcf8c6}
+.note{align-self:center;background:#fff3cd;font-size:14px}
 form{display:flex;gap:8px;padding:10px;background:#f0f0f0}
 input{flex:1;padding:12px;border:1px solid #ccc;border-radius:20px;font-size:16px}
 button{border:0;background:#075e54;color:#fff;border-radius:20px;padding:0 20px;font-size:15px}
@@ -22,6 +23,9 @@ async function load() {
   if (!r.ok) { log.textContent = 'This chat link is not valid.'; return; }
   const data = await r.json();
   document.getElementById('title').textContent = data.brand + ' delivery (via Dellivery)';
+  const stopped = data.state === 'opted_out';
+  document.getElementById('text').disabled = stopped;
+  document.querySelector('#form button').disabled = stopped;
   if (data.messages.length === shown) return;
   shown = data.messages.length;
   log.replaceChildren(...data.messages.map((m) => {
@@ -30,6 +34,12 @@ async function load() {
     d.textContent = m.text;               // textContent: customer text is never run as HTML
     return d;
   }));
+  if (stopped) {
+    const note = document.createElement('div');
+    note.className = 'm note';
+    note.textContent = 'This customer has opted out (STOP). No more messages are sent.';
+    log.append(note);
+  }
   log.scrollTop = log.scrollHeight;
 }
 document.getElementById('form').addEventListener('submit', async (e) => {

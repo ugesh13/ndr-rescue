@@ -1,6 +1,6 @@
 // The server, running on Cloudflare Workers: eval hooks, chat API, ops API, webhook, pages
 // and a timer (cron) that sends reminders and polls the TMS.
-import { timingSafeEqual } from 'node:crypto';
+import { randomInt, timingSafeEqual } from 'node:crypto';
 import { TmsClient, TmsError } from './tms.ts';
 import { SupabaseStore } from './store.ts';
 import { Agent } from './agent.ts';
@@ -122,7 +122,7 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     if (post) return json(texts(await agent.handle(m[1], str((await body(req)).text, 'text').slice(0, 1000))));
     const c = await store.get(m[1]);
     if (!c) throw new HttpError(404, 'Not found');
-    return json({ brand: c.ndr.brand, messages: c.messages });
+    return json({ brand: c.ndr.brand, state: c.state, messages: c.messages });
   }
 
   if (path.startsWith('/api/ops/') || path === '/' || path === '/ops') checkOps(req, env);
@@ -148,7 +148,11 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
       signal: AbortSignal.timeout(10_000),
     });
     if (!r.ok) throw new HttpError(502, 'TMS could not create a demo NDR, try again');
-    const started = await app(env).agent.start(key, (await r.json()) as Ndr);
+    const ndr = (await r.json()) as Ndr;
+    // The sandbox gives every test NDR the same phone number, so one STOP would silence all
+    // later demos. Give each demo customer a made-up number of their own.
+    ndr.customer.phone = '90000' + String(randomInt(100_000)).padStart(5, '0');
+    const started = await app(env).agent.start(key, ndr);
     return json(view(started.conversation));
   }
   if (post && (m = path.match(/^\/api\/ops\/conversations\/([\w-]+)\/(takeover|message)$/))) {
