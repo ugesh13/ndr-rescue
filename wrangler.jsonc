@@ -5,6 +5,8 @@
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
   "assets": { "directory": "public", "binding": "ASSETS", "run_worker_first": true },
+  // Run next to the database (Supabase, Mumbai): each message needs several database calls.
+  "placement": { "region": "aws:ap-south-1" },
   "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true },
   "keep_vars": true,

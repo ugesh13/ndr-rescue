@@ -4,7 +4,7 @@ import { TmsClient } from '../src/tms.ts';
 import { Agent } from '../src/agent.ts';
 import { MemoryStore } from '../src/store.ts';
 import { maskPII } from '../src/mask.ts';
-import { detectLang, parseMessage } from '../src/parse.ts';
+import { detectLang, fixTypos, parseMessage } from '../src/parse.ts';
 import { addDays, isSunday, todayIST } from '../src/dates.ts';
 import type { Action, Ndr } from '../src/types.ts';
 
@@ -165,4 +165,23 @@ test('questions in four languages get the matching fact', () => {
   assert.equal(parseMessage('I will be available on 24th evening', '2026-12-22').date, '2026-12-24');
   assert.equal(parseMessage('12 MG Road, near City Mall, pincode 560038').line1, '12 MG Road');
   assert.doesNotMatch(maskPII('I live at 12 MG Road'), /MG Road/);
+});
+
+test('misspelled days and slots are understood in four languages', () => {
+  const today = '2026-12-22';
+  const cases: [string, string | undefined, string | undefined][] = [
+    ['tomorowe morning', '2026-12-23', 'morning'], ['tommorow evning', '2026-12-23', 'evening'],
+    ['tomorow aftrnoon', '2026-12-23', 'afternoon'], ['tmrw mornig', '2026-12-23', 'morning'],
+    ['firday evening', '2026-12-25', 'evening'], ['kal subha', '2026-12-23', 'morning'],
+    ['kal dophar', '2026-12-23', 'afternoon'], ['parsoo sham ko', '2026-12-24', 'evening'],
+    ['परसो सुबहा', '2026-12-24', 'morning'], ['कल दोपहार', '2026-12-23', 'afternoon'],
+    ['நாளைை மாலைை', '2026-12-23', 'evening'], ['நாளை மதியம', '2026-12-23', 'afternoon'],
+    // Not a word we can recognise: ask for the day, never guess it.
+    ['tomoreorjwoj morning', undefined, 'morning'],
+  ];
+  for (const [text, date, slot] of cases) {
+    const u = parseMessage(text, today);
+    assert.deepEqual([u.intent, u.date, u.slot], ['schedule', date, slot], text);
+  }
+  for (const text of ['money', 'delivery charge', 'சாலை', 'deliver it on the road']) assert.equal(fixTypos(text), text);
 });

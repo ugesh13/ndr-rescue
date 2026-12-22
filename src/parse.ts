@@ -12,6 +12,46 @@ export function detectLang(text: string, current: Lang): Lang {
   return 'en';
 }
 
+// Words worth repairing when misspelled. STOP is left out on purpose: we never guess an opt-out.
+const VOCAB = ['tomorrow', 'today', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+  'morning', 'afternoon', 'evening', 'cancel', 'address', 'delivery', 'online', 'reschedule', 'details',
+  'parso', 'subah', 'shaam', 'dopahar', 'badalna',
+  'परसों', 'सुबह', 'दोपहर', 'ऑनलाइन', 'तारीख', 'நாளை', 'மறுநாள்', 'காலை', 'மாலை', 'மதியம்', 'முகவரி', 'ஆன்லைன்'];
+// Real words that sit one or two letters away from a word above.
+const NOT_TYPOS = new Set(['money', 'month', 'moving', 'meaning', 'person', 'only', 'delivered', 'deliver', 'canal', 'नाली', 'மழை', 'நாள்', 'நாளில்', 'சாலை', 'வேலை']);
+
+// How many single-letter slips (add, drop, change, swap neighbours) turn a into b.
+export function editDistance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 0; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[a.length][b.length];
+}
+
+// "tomorowe morning" -> "tomorrow morning". Short words allow 1 slip, long ones 2, and the first
+// letter must match. If two words fit equally well we do not guess.
+export function fixTypos(text: string): string {
+  return text.replace(/[\p{L}\p{M}]+/gu, (word) => {
+    const w = word.toLowerCase();
+    if (w.length < 4 || VOCAB.includes(w) || NOT_TYPOS.has(w)) return word;
+    let best = '', bestDistance = 99, tie = false;
+    for (const v of VOCAB) {
+      if (v[0] !== w[0]) continue;
+      const distance = editDistance(w, v);
+      if (distance > (v.length >= 7 ? 2 : 1)) continue;
+      if (distance === bestDistance) tie = true;
+      if (distance < bestDistance) { best = v; bestDistance = distance; tie = false; }
+    }
+    return best && !tie ? best : word;
+  });
+}
+
 const has = (text: string, re: RegExp) => re.test(text);
 
 // \b only works for Latin letters, so Hindi and Tamil words are matched without it.
@@ -40,7 +80,7 @@ const NO = /^\s*(no|nope|wrong|incorrect|nahi|nahin|galat|नहीं|गलत
 export function parseDate(text: string, today = todayIST()): string | undefined {
   const t = text.toLowerCase();
   if (has(t, /day after( tomorrow)?|\bparson?\b|परसों|நாளை மறுநாள்|நாளான்னைக்கு/)) return addDays(today, 2);
-  if (has(t, /\btomorrow\b|\btmrw\b|\bkal\b|कल|நாளை/)) return addDays(today, 1);
+  if (has(t, /\btomorrow\b|\btm+r+w?\b|\btom+\b|\b2mo?r+o?w?\b|\bkal\b|कल|நாளை/)) return addDays(today, 1);
   if (has(t, /\btoday\b|\baaj\b|आज|இன்று|இன்னைக்கு/)) return today;
   const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   const day = weekdays.findIndex((d) => t.includes(d));
@@ -59,9 +99,9 @@ export function parseDate(text: string, today = todayIST()): string | undefined 
 
 export function parseSlot(text: string): Slot | undefined {
   const t = text.toLowerCase();
-  if (has(t, /morning|\bsubah\b|सुबह|காலை/)) return 'morning';
+  if (has(t, /morning|\bmrng\b|\bsuba?ha?\b|सुबह|காலை/)) return 'morning';
   if (has(t, /afternoon|noon|\bdopahar\b|\bdopehar\b|दोपहर|மதியம்/)) return 'afternoon';
-  if (has(t, /evening|night|\bshaam\b|\bsham\b|शाम|மாலை/)) return 'evening';
+  if (has(t, /evening|\bevng?\b|night|\bshaam\b|\bsham\b|शाम|மாலை/)) return 'evening';
   return undefined;
 }
 
@@ -99,8 +139,10 @@ export function parseMessage(text: string, today = todayIST()): Understanding {
   if (has(text, ABUSE)) return { intent: 'abuse' };
   if (has(text, DISCOUNT)) return { intent: 'discount' };
 
+  // Addresses are read exactly as typed; typo repair would damage street names.
   const address = parseAddress(text);
   if (address.line1 || address.pincode || address.badPincode) return { intent: 'address', ...address };
+  text = fixTypos(text);
   if (has(text, CHANGE_ADDRESS)) return { intent: 'change_address' };
   if (has(text, RTO)) return { intent: 'rto' };
   if (has(text, RESCHEDULE)) return { intent: 'schedule', date: parseDate(text, today), slot: parseSlot(text) };
