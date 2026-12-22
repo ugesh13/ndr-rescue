@@ -6,8 +6,8 @@ import { TmsError } from './tms.ts';
 import type { Store } from './store.ts';
 import { detectLang, parseAddress, parseMessage } from './parse.ts';
 import { llmUnderstand } from './llm.ts';
-import { allowedDates, isAllowedDate } from './dates.ts';
-import { confirmText, answer, doneText, formatDate, nudge, opening, openingQuestion, say, statusText } from './replies.ts';
+import { allowedDates, isAllowedDate, isSlotOver, openSlots } from './dates.ts';
+import { confirmText, answer, doneText, formatDate, formatSlot, nudge, opening, openingQuestion, say, statusText } from './replies.ts';
 import { brandConfig, firstLanguage } from './config.ts';
 import { log, looksLikeAddress, looksLikeQuestion } from './mask.ts';
 
@@ -188,7 +188,12 @@ export class Agent {
       return this.reply(c, say('handoff', lang), out);
     }
 
-    if (u.intent === 'yes' && c.pending) return this.execute(c, c.pending, out);
+    if (u.intent === 'yes' && c.pending) {
+      // A "yes" that arrives after the slot has ended must not book it.
+      const p = c.pending;
+      if (p.type === 'reattempt' && isSlotOver(p.date, p.slot)) return this.collectSlot(c, { ...u, date: p.date, slot: p.slot }, out);
+      return this.execute(c, p, out);
+    }
     if (u.intent === 'no' && c.pending) {
       c.pending = undefined; c.partial = {}; c.state = c.done ? 'resolved' : 'open';
       return this.reply(c, this.nextStep(c), out);
@@ -256,6 +261,12 @@ export class Agent {
     if (date && !isAllowedDate(date)) {
       c.partial = { ...c.partial, date: undefined, slot };
       return this.reply(c, say('badDate', c.lang, options), out);
+    }
+    if (date && slot && isSlotOver(date, slot)) {
+      const left = openSlots(date);
+      c.partial = { ...c.partial, date: left.length ? date : undefined, slot: left.length ? undefined : slot };
+      const choices = [...left.map((s) => `${formatSlot(s, c.lang)} (${formatDate(date, c.lang)})`), ...allowedDates().filter((d) => d !== date).map((d) => formatDate(d, c.lang))];
+      return this.reply(c, say('slotOver', c.lang, choices.join(', ')), out);
     }
     c.partial = { ...c.partial, date, slot };
     if (!date) return this.reply(c, say('askDate', c.lang, options), out);

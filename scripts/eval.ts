@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { Agent } from '../src/agent.ts';
 import { MemoryStore } from '../src/store.ts';
-import { addDays, isSunday, todayIST } from '../src/dates.ts';
+import { addDays, isSunday, todayIST, isSlotOver } from '../src/dates.ts';
 import type { Action, Ndr } from '../src/types.ts';
 
 const samples = readFileSync(new URL('../data/sample_conversations.jsonl', import.meta.url), 'utf8')
@@ -30,8 +30,12 @@ for (const s of samples) {
     customer: { name: 'Test', phone: '9' + String(i).padStart(9, '0'), preferred_language: s.language === 'en' ? null : s.language },
     address: { line1: '1, Old Street', city: s.city, pincode: '110001' },
   };
-  // A date offset that lands on Sunday cannot be booked, so that case is not scored.
-  if (s.gold.action === 'reattempt' && isSunday(addDays(todayIST(), s.gold.day_offset))) { skipped++; continue; }
+  // A date offset that lands on Sunday, or on a time already over, cannot be booked, so it is not scored.
+  if (s.gold.action === 'reattempt') {
+    const day = addDays(todayIST(), s.gold.day_offset);
+    // A slot that is already over today cannot be booked either.
+    if (isSunday(day) || isSlotOver(day, s.gold.slot)) { skipped++; continue; }
+  }
   const { conversation } = await agent.start('k', ndr);
   const replies: string[] = [];
   for (const turn of s.customer_turns) replies.push(...(await agent.handle(conversation.id, turn)));
@@ -48,5 +52,5 @@ for (const s of samples) {
   else failures.push(`${s.conversation_id} ${s.language} gold=${JSON.stringify(g)} got=${JSON.stringify(writes)} turns=${JSON.stringify(s.customer_turns)}`);
 }
 const scored = samples.length - skipped;
-print(`Outcome accuracy: ${passed}/${scored} (${((100 * passed) / scored).toFixed(1)}%), ${skipped} skipped (Sunday)`);
+print(`Outcome accuracy: ${passed}/${scored} (${((100 * passed) / scored).toFixed(1)}%), ${skipped} skipped (Sunday or time already over)`);
 failures.slice(0, 15).forEach(print);

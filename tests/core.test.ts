@@ -448,3 +448,33 @@ test('weekdays, "in N days" and casual yes are understood in four languages', ()
   for (const text of ['शुक्रवार नहीं', 'shukrawar nahi', 'வெள்ளிக்கிழமை வேண்டாம்'])
     assert.equal(parseMessage(text, today).date, undefined, text);
 });
+
+test('a time slot that is already over today is never booked', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-22T19:00:00+05:30') });
+  const { agent, ndr, writes } = setup('CUSTOMER_NOT_REACHABLE');
+  const first = await agent.start('k', ndr);
+  const replies = await agent.handle(first.conversation.id, 'today morning please');
+  assert.match(replies.join(' '), /already over/);
+  await agent.handle(first.conversation.id, 'yes');
+  assert.equal(writes.length, 0);
+  await agent.handle(first.conversation.id, 'evening');
+  await agent.handle(first.conversation.id, 'yes');
+  assert.deepEqual(writes, [{ type: 'reattempt', date: '2026-12-22', slot: 'evening' }]);
+  for (const [text, over] of [['आज सुबह भेजो', /निकल चुका/], ['aaj dopahar ko bhejo', /nikal chuka/], ['இன்று காலை அனுப்புங்கள்', /முடிந்துவிட்டது/]] as const) {
+    const s = setup('CUSTOMER_NOT_REACHABLE');
+    const c = await s.agent.start('k', s.ndr);
+    assert.match((await s.agent.handle(c.conversation.id, text)).join(' '), over);
+  }
+});
+
+test('late at night today is not offered, and a late yes does not book a past slot', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-22T15:00:00+05:30') });
+  const { agent, ndr, writes } = setup('CUSTOMER_NOT_REACHABLE');
+  const { conversation } = await agent.start('k', ndr);
+  await agent.handle(conversation.id, 'today afternoon');
+  t.mock.timers.setTime(Date.parse('2026-12-22T21:00:00+05:30'));
+  const replies = await agent.handle(conversation.id, 'yes');
+  assert.equal(writes.length, 0);
+  assert.match(replies.join(' '), /23 /);
+  assert.doesNotMatch(replies.join(' '), /22 /);
+});

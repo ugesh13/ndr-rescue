@@ -11,13 +11,15 @@ const SLOT: Record<Lang, Record<Slot, string>> = {
 };
 const LOCALE: Record<Lang, string> = { en: 'en-IN', hi: 'hi-IN', hinglish: 'en-IN', ta: 'ta-IN' };
 
+export const formatSlot = (slot: Slot, lang: Lang) => SLOT[lang][slot];
+
 export const formatDate = (date: string, lang: Lang) =>
   new Date(date + 'T00:00:00Z').toLocaleDateString(LOCALE[lang], { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 type Key =
   | 'askSlot' | 'askDate' | 'badDate' | 'askAddress' | 'askLine1' | 'askLandmark' | 'askPincode'
   | 'badPincode' | 'unservedPincode' | 'askAgain' | 'redirect' | 'noPromise' | 'abuse' | 'optOut'
-  | 'handoff' | 'writeFailed' | 'noInfo' | 'reminder' | 'yesNo' | 'noOffer' | 'sure' | 'welcome';
+  | 'handoff' | 'slotOver' | 'writeFailed' | 'noInfo' | 'reminder' | 'yesNo' | 'noOffer' | 'sure' | 'welcome';
 
 const TEXT: Record<Key, Record<Lang, string>> = {
   askSlot: {
@@ -35,6 +37,11 @@ const TEXT: Record<Key, Record<Lang, string>> = {
     hi: 'माफ़ कीजिए, उस दिन संभव नहीं है। इन दिनों में भेज सकते हैं: {x}। कौन सा दिन?',
     hinglish: 'Sorry, us din possible nahi hai. In dino mein bhej sakte hain: {x}. Kaunsa din?',
     ta: 'மன்னிக்கவும், அந்த நாள் இயலாது. இந்த நாட்களில் அனுப்பலாம்: {x}. எந்த நாள்?' },
+  slotOver: {
+    en: 'Sorry, that time today is already over. You can choose: {x}. Which one?',
+    hi: 'माफ़ कीजिए, आज का वह समय निकल चुका है। आप चुन सकते हैं: {x}। कौन सा?',
+    hinglish: 'Sorry, aaj ka woh time nikal chuka hai. Aap chun sakte hain: {x}. Kaunsa?',
+    ta: 'மன்னிக்கவும், இன்றைய அந்த நேரம் முடிந்துவிட்டது. நீங்கள் தேர்வு செய்யலாம்: {x}. எது?' },
   askAddress: {
     en: 'Please send your full address with house number, a landmark and the 6-digit pincode.',
     hi: 'कृपया मकान नंबर, पास की कोई पहचान (landmark) और 6 अंकों के पिनकोड के साथ पूरा पता भेजें।',
