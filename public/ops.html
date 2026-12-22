@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NDR ops console</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#f6f7f9;color:#14181f;font-size:14px}
+header{padding:14px 20px;background:#0d1b2a;color:#fff;font-weight:600}
+main{padding:16px 20px;display:grid;gap:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.card,.panel{background:#fff;border:1px solid #e3e6ea;border-radius:10px;padding:12px}
+.card b{display:block;font-size:22px}
+.bar{display:flex;flex-wrap:wrap;gap:8px}
+select,input,button{font:inherit;padding:7px 10px;border:1px solid #cbd1d8;border-radius:7px;background:#fff}
+button{cursor:pointer;background:#1f5eff;color:#fff;border-color:#1f5eff}
+.cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px}
+@media(max-width:850px){.cols{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px;border-bottom:1px solid #eef0f3}
+tbody tr{cursor:pointer}tbody tr.on{background:#e8efff}
+.scroll{overflow:auto;max-height:65vh}
+.m{padding:7px 10px;border-radius:8px;background:#f0f2f5;margin:6px 0;white-space:pre-wrap}
+.customer{background:#dcf8c6;margin-left:40px}.ops{background:#ffe9c7}
+small{color:#68707c}
+</style></head><body>
+<header>Dellivery NDR rescue: ops console</header>
+<main>
+  <div class="cards" id="cards"></div>
+  <div class="bar">
+    <select id="state" aria-label="Filter by status"><option value="">All statuses</option><option>open</option><option>confirming</option><option>resolved</option><option>needs_ops</option><option>closed</option><option>opted_out</option></select>
+    <select id="reason" aria-label="Filter by reason"><option value="">All reasons</option><option>CUSTOMER_NOT_REACHABLE</option><option>ADDRESS_ISSUE</option><option>CUSTOMER_REFUSED</option><option>FUTURE_DELIVERY_REQUESTED</option><option>COD_NOT_READY</option></select>
+    <input id="search" placeholder="Search AWB or brand" aria-label="Search">
+    <button id="pull">Contact 5 open NDRs</button>
+    <select id="demoReason" aria-label="Demo reason"><option>CUSTOMER_NOT_REACHABLE</option><option>ADDRESS_ISSUE</option><option>CUSTOMER_REFUSED</option><option>FUTURE_DELIVERY_REQUESTED</option><option>COD_NOT_READY</option></select>
+    <select id="demoLang" aria-label="Demo language"><option>en</option><option>hinglish</option><option>hi</option><option>ta</option></select>
+    <button id="demo">Create test NDR</button>
+    <small id="status"></small>
+  </div>
+  <div class="cols">
+    <div class="panel scroll"><table><thead><tr><th>AWB</th><th>Brand</th><th>Reason</th><th>Status</th><th>Outcome</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div class="panel scroll" id="detail"><small>Select a conversation.</small></div>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let data = { metrics: {}, conversations: [] }, selected = null, lastDetail = '';
+// Always textContent, never innerHTML: customer messages are untrusted.
+const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error);
+  return j;
+}
+function render() {
+  const m = data.metrics;
+  $('cards').replaceChildren(...[['Contacted', m.contacted], ['Resolved', m.resolved], ['Rescued %', m.rescuedPct], ['Median minutes to resolve', m.medianMinutesToResolve ?? '-'], ['Needs ops', m.needsOps], ['Rs per rescue', m.inrPerRescue ?? '-']]
+    .map(([label, v]) => { const c = el('div', null, 'card'); c.append(el('small', label), el('b', v ?? 0)); return c; }));
+  const q = $('search').value.toLowerCase();
+  $('rows').replaceChildren(...data.conversations
+    .filter((c) => (!$('state').value || c.state === $('state').value) && (!$('reason').value || c.ndr.reason_code === $('reason').value) && (c.ndr.awb + c.ndr.brand).toLowerCase().includes(q))
+    .map((c) => {
+      const tr = el('tr', null, c.id === selected ? 'on' : '');
+      tr.append(...[c.ndr.awb, c.ndr.brand, c.ndr.reason_code, c.state + (c.takeover ? ' (human)' : ''), c.outcome ?? ''].map((v) => el('td', v)));
+      tr.addEventListener('click', () => { selected = c.id; lastDetail = ''; render(); });
+      return tr;
+    }));
+  detail();
+}
+function detail() {
+  const c = data.conversations.find((x) => x.id === selected);
+  if (!c) return;
+  const sig = JSON.stringify([c.id, c.messages.length, c.timeline.length, c.takeover, c.state]);
+  if (sig === lastDetail) return;           // do not wipe what ops is typing
+  lastDetail = sig;
+  const link = el('a', 'Open customer chat'); link.href = '/chat?id=' + c.id; link.target = '_blank';
+  const take = el('button', c.takeover ? 'Hand back to agent' : 'Take over');
+  take.addEventListener('click', () => act('takeover', { on: !c.takeover }));
+  const form = el('form', null, 'bar');
+  const input = el('input'); input.placeholder = 'Reply as ops'; input.setAttribute('aria-label', 'Reply as ops');
+  form.append(input, el('button', 'Send'));
+  form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) act('message', { text: input.value }); });
+  const nodes = [el('h3', `${c.ndr.awb} · ${c.ndr.customer.name} · ${c.ndr.customer.phone}`), link, take,
+    ...c.messages.map((m) => el('div', `${m.from}: ${m.text}`, 'm ' + m.from))];
+  if (c.takeover) nodes.push(form);
+  nodes.push(el('h4', 'Timeline'), ...c.timeline.map((t) => el('div', `${new Date(t.at).toLocaleString('en-IN')}  ${t.type}  ${t.detail}`)));
+  $('detail').replaceChildren(...nodes);
+}
+async function act(action, body) {
+  try { await api(`/api/ops/conversations/${selected}/${action}`, body); await load(); } catch (e) { $('status').textContent = e.message; }
+}
+async function load() {
+  try { data = await api('/api/ops/conversations'); render(); } catch (e) { $('status').textContent = e.message; }
+}
+async function run(button, path, body) {
+  button.disabled = true; $('status').textContent = 'Working (the TMS is slow)...';
+  try { const r = await api(path, body); if (r.id) selected = r.id; $('status').textContent = 'Done'; }
+  catch (e) { $('status').textContent = e.message; }
+  button.disabled = false; load();
+}
+$('pull').addEventListener('click', (e) => run(e.target, '/api/ops/pull', { limit: 5 }));
+$('demo').addEventListener('click', (e) => run(e.target, '/api/ops/demo', { reason_code: $('demoReason').value, language: $('demoLang').value }));
+for (const id of ['state', 'reason', 'search']) $(id).addEventListener('input', render);
+load(); setInterval(load, 4000);
+</script></body></html>

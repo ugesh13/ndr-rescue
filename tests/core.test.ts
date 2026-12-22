@@ -1,0 +1,92 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { TmsClient } from '../src/tms.ts';
+import { Agent } from '../src/agent.ts';
+import { Store } from '../src/store.ts';
+import { maskPII } from '../src/mask.ts';
+import { addDays, isSunday, todayIST } from '../src/dates.ts';
+import type { Action, Ndr } from '../src/types.ts';
+
+console.log = () => {};
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+const shipment = { awb: 'A1', status: 'NDR', payment_mode: 'COD', opted_out: false, next_attempt: null, address: { line1: 'x', city: 'y', pincode: '110001' } };
+const client = (fetchFn: typeof fetch) => new TmsClient({ baseUrl: 'http://tms', apiKey: 'k', backoffMs: 1, fetchFn });
+
+test('retries a 500 and then succeeds', async () => {
+  let calls = 0;
+  const tms = client(async () => (++calls < 3 ? json(500, {}) : json(200, shipment)));
+  assert.equal((await tms.getShipment('A1')).awb, 'A1');
+  assert.equal(calls, 3);
+});
+
+test('a lost response is retried with the SAME idempotency key', async () => {
+  const keys: string[] = [];
+  const tms = client(async (_url, init) => {
+    if (init!.method === 'GET') return json(200, shipment);
+    keys.push((init!.headers as Record<string, string>)['idempotency-key']);
+    if (keys.length === 1) throw new Error('response lost');
+    return json(200, {});
+  });
+  await tms.write('N1', 'A1', { type: 'reattempt', date: '2026-12-23', slot: 'morning' });
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+});
+
+test('does not write again if the TMS already shows the change', async () => {
+  let posts = 0;
+  const tms = client(async (_url, init) => {
+    if (init!.method === 'POST') posts++;
+    return json(200, { ...shipment, next_attempt: { date: '2026-12-23', slot: 'morning' } });
+  });
+  assert.equal(await tms.write('N1', 'A1', { type: 'reattempt', date: '2026-12-23', slot: 'morning' }), 'already_done');
+  assert.equal(posts, 0);
+});
+
+function setup(reason: Ndr['reason_code']) {
+  const writes: Action[] = [];
+  const fake = {
+    getShipment: async () => shipment,
+    isServiceable: async (p: string) => p !== '999999',
+    write: async (_n: string, _a: string, a: Action) => { writes.push(a); return 'written'; },
+  } as unknown as TmsClient;
+  const agent = new Agent(new Store(), () => fake);
+  const ndr: Ndr = {
+    ndr_id: 'N1', awb: 'A1', brand: 'Plum', reason_code: reason, attempted_at: new Date().toISOString(), payment_mode: 'COD',
+    cod_amount: 499, items: [], customer: { name: 'Asha Rao', phone: '9876543210', preferred_language: null },
+    address: { line1: '1, Old Street', city: 'Delhi', pincode: '110001' },
+  };
+  return { agent, ndr, writes };
+}
+
+test('writes only after the customer confirms, and only once', async () => {
+  const { agent, ndr, writes } = setup('CUSTOMER_NOT_REACHABLE');
+  let day = addDays(todayIST(), 1);
+  const phrase = isSunday(day) ? 'day after tomorrow' : 'tomorrow';
+  const { conversation } = await agent.start('k', ndr);
+  await agent.handle(conversation.id, `${phrase} evening please`);
+  assert.equal(writes.length, 0);
+  await agent.handle(conversation.id, 'Yes, correct');
+  await agent.handle(conversation.id, 'Yes');
+  assert.equal(writes.length, 1);
+});
+
+test('STOP opts out and the agent stays silent afterwards', async () => {
+  const { agent, ndr, writes } = setup('COD_NOT_READY');
+  const { conversation } = await agent.start('k', ndr);
+  await agent.handle(conversation.id, 'STOP');
+  assert.deepEqual(writes, [{ type: 'opt_out' }]);
+  assert.deepEqual(await agent.handle(conversation.id, 'hello?'), []);
+});
+
+test('an unserviceable pincode is rejected before any write', async () => {
+  const { agent, ndr, writes } = setup('ADDRESS_ISSUE');
+  const { conversation } = await agent.start('k', ndr);
+  const replies = await agent.handle(conversation.id, 'Flat 3, MG Road, near City Mall, pincode 999999');
+  assert.match(replies[0], /999999/);
+  assert.equal(writes.length, 0);
+});
+
+test('phone numbers and addresses are masked', () => {
+  const out = maskPII('Call 9876543210, Flat 302, Shanti Apartments, 560038');
+  assert.doesNotMatch(out, /9876543210|Shanti|560038/);
+});

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Delivery chat</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#e5ddd5;display:flex;flex-direction:column;height:100dvh}
+header{background:#075e54;color:#fff;padding:14px 16px;font-weight:600}
+#log{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.m{max-width:80%;padding:8px 12px;border-radius:8px;background:#fff;white-space:pre-wrap;line-height:1.4}
+.customer{align-self:flex-end;background:#dcf8c6}
+form{display:flex;gap:8px;padding:10px;background:#f0f0f0}
+input{flex:1;padding:12px;border:1px solid #ccc;border-radius:20px;font-size:16px}
+button{border:0;background:#075e54;color:#fff;border-radius:20px;padding:0 20px;font-size:15px}
+</style></head><body>
+<header id="title">Delivery chat</header>
+<div id="log"></div>
+<form id="form"><input id="text" placeholder="Type a message" autocomplete="off" aria-label="Message"><button>Send</button></form>
+<script>
+const id = new URLSearchParams(location.search).get('id');
+const log = document.getElementById('log');
+let shown = -1;
+async function load() {
+  const r = await fetch('/api/chat/' + encodeURIComponent(id));
+  if (!r.ok) { log.textContent = 'This chat link is not valid.'; return; }
+  const data = await r.json();
+  document.getElementById('title').textContent = data.brand + ' delivery (via Dellivery)';
+  if (data.messages.length === shown) return;
+  shown = data.messages.length;
+  log.replaceChildren(...data.messages.map((m) => {
+    const d = document.createElement('div');
+    d.className = 'm ' + m.from;
+    d.textContent = m.text;               // textContent: customer text is never run as HTML
+    return d;
+  }));
+  log.scrollTop = log.scrollHeight;
+}
+document.getElementById('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const input = document.getElementById('text');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  await fetch('/api/chat/' + encodeURIComponent(id), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+  load();
+});
+load(); setInterval(load, 3000);
+</script></body></html>

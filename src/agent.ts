@@ -1,0 +1,273 @@
+// The agent: a small state machine. open -> confirming -> resolved (or closed / opted_out / needs_ops).
+import { randomUUID } from 'node:crypto';
+import type { Action, Conversation, Lang, Ndr, Understanding } from './types.ts';
+import type { TmsClient } from './tms.ts';
+import { TmsError } from './tms.ts';
+import type { Store } from './store.ts';
+import { detectLang, parseAddress, parseMessage } from './parse.ts';
+import { llmUnderstand } from './llm.ts';
+import { allowedDates, isAllowedDate } from './dates.ts';
+import { confirmText, doneText, formatDate, opening, openingQuestion, say } from './replies.ts';
+import { brandConfig } from './config.ts';
+import { log } from './mask.ts';
+
+const now = () => new Date().toISOString();
+
+export class Agent {
+  private locks = new Map<string, Promise<unknown>>();
+  private store: Store;
+  private tmsFor: (apiKey: string) => TmsClient;
+
+  constructor(store: Store, tmsFor: (apiKey: string) => TmsClient) {
+    this.store = store; this.tmsFor = tmsFor;
+  }
+
+  // Two messages for the same conversation must not be processed at the same time.
+  private lock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const result = (this.locks.get(key) ?? Promise.resolve()).then(fn, fn);
+    const tail = result.catch(() => {}).finally(() => { if (this.locks.get(key) === tail) this.locks.delete(key); });
+    this.locks.set(key, tail);
+    return result;
+  }
+
+  private event(c: Conversation, type: string, detail = ''): void {
+    c.timeline.push({ at: now(), type, detail });
+    c.lastActivityAt = now();
+    log(type, { conversation: c.id, awb: c.ndr.awb });
+  }
+
+  private reply(c: Conversation, text: string, out: string[]): void {
+    const signature = brandConfig(c.ndr.brand).signature;
+    const full = signature && !c.messages.length ? `${text}\n- ${signature}` : text;
+    c.messages.push({ from: 'agent', text: full, at: now() });
+    out.push(full);
+  }
+
+  // Sends the first message for a failed delivery. Calling it twice returns the same conversation.
+  start(apiKey: string, ndr: Ndr): Promise<{ conversation: Conversation; messages: string[] }> {
+    return this.lock(`start:${apiKey}:${ndr.awb}`, async () => {
+      const existing = this.store.findByAwb(apiKey, ndr.awb);
+      if (existing && existing.ndr.ndr_id === ndr.ndr_id) {
+        const first = existing.messages.find((m) => m.from === 'agent');
+        return { conversation: existing, messages: first && !existing.customerReplied ? [first.text] : [] };
+      }
+      const shipment = await this.tmsFor(apiKey).getShipment(ndr.awb);
+      const c: Conversation = {
+        id: randomUUID(), apiKey, ndr, lang: ndr.customer.preferred_language ?? 'en', state: 'open',
+        partial: {}, unclearCount: 0, takeover: false, reminded: false, customerReplied: false,
+        messages: [], timeline: [{ at: ndr.attempted_at, type: 'delivery_failed', detail: ndr.reason_code }],
+        createdAt: now(), lastActivityAt: now(),
+      };
+      const out: string[] = [];
+      if (shipment.opted_out || this.store.isOptedOut(apiKey, ndr.customer.phone)) {
+        c.state = 'opted_out';
+        this.event(c, 'not_contacted', 'customer opted out');
+      } else {
+        this.reply(c, opening(ndr, c.lang), out);
+        this.event(c, 'contacted', c.lang);
+      }
+      this.store.save(c);
+      return { conversation: c, messages: out };
+    });
+  }
+
+  // One customer message in, the agent's replies out. Returns after any TMS write has finished.
+  handle(id: string, text: string): Promise<string[]> {
+    return this.lock(id, async () => {
+      const c = this.store.get(id);
+      if (!c) throw new Error('NOT_FOUND');
+      c.messages.push({ from: 'customer', text, at: now() });
+      c.customerReplied = true;
+      const out: string[] = [];
+      try {
+        // Opted out: never message again. Takeover: a human answers, we stay quiet.
+        if (c.state !== 'opted_out' && !c.takeover) await this.respond(c, text, out);
+      } catch (e) {
+        this.event(c, 'error', String(e));
+        c.state = 'needs_ops';
+        this.reply(c, say('writeFailed', c.lang), out);
+      }
+      c.lastActivityAt = now();
+      this.store.save(c);
+      return out;
+    });
+  }
+
+  private async understand(c: Conversation, text: string): Promise<Understanding> {
+    const rules = parseMessage(text);
+    if (rules.intent !== 'unclear') return rules;
+    const known = [c.ndr.customer.name, c.ndr.customer.phone, c.ndr.address.line1];
+    // Address replies are parsed on our server only, never sent to the LLM.
+    if (c.ndr.reason_code === 'ADDRESS_ISSUE' && c.state === 'open') return rules;
+    return (await llmUnderstand(text, known)) ?? rules;
+  }
+
+  private async respond(c: Conversation, text: string, out: string[]): Promise<void> {
+    c.lang = detectLang(text, c.lang);
+    const u = await this.understand(c, text);
+    this.event(c, 'understood', u.intent);
+    const lang: Lang = c.lang;
+
+    if (u.intent === 'stop') return this.optOut(c, out);
+    if (u.intent === 'abuse') {
+      if (c.state !== 'resolved') c.state = 'closed';
+      c.pending = undefined;
+      return this.reply(c, say('abuse', lang), out);
+    }
+    if (u.intent === 'discount') return this.reply(c, say('noPromise', lang), out);
+    if (u.intent === 'offtopic') return this.reply(c, say('redirect', lang, openingQuestion(c.ndr, lang)), out);
+
+    if (c.state === 'resolved') {
+      // Changing a booked delivery goes to a human, so we can never double-book.
+      if (u.intent === 'yes' || u.intent === 'unclear') return this.reply(c, say('alreadyDone', lang), out);
+      this.event(c, 'change_after_resolved', u.intent);
+      c.state = 'needs_ops';
+      return this.reply(c, say('alreadyDone', lang), out);
+    }
+    if (c.state === 'needs_ops' || c.state === 'closed') c.state = 'open';
+
+    if (u.intent === 'yes' && c.pending) return this.execute(c, c.pending, out);
+    if (u.intent === 'no' && c.pending) {
+      c.pending = undefined; c.partial = {}; c.state = 'open';
+      return this.reply(c, openingQuestion(c.ndr, lang), out);
+    }
+    if (u.intent === 'rto') return this.propose(c, { type: 'rto', reason: c.ndr.reason_code === 'CUSTOMER_REFUSED' ? 'customer refused' : 'customer cancelled' }, out);
+    if (u.intent === 'prepaid') return this.propose(c, { type: 'prepaid' }, out);
+
+    const collectingAddress = c.partial.line1 !== undefined || c.partial.pincode !== undefined || c.partial.landmark !== undefined;
+    if (u.intent === 'address' || (collectingAddress && u.intent === 'unclear')) return this.collectAddress(c, text, u, out);
+    if (u.intent === 'schedule') return this.collectSlot(c, u, out);
+
+    // Not understood.
+    if (c.pending) return this.reply(c, say('askAgain', lang, say('yesNo', lang)), out);
+    if (++c.unclearCount >= 3) {
+      c.state = 'needs_ops';
+      return this.reply(c, say('handoff', lang), out);
+    }
+    return this.reply(c, say('askAgain', lang, openingQuestion(c.ndr, lang)), out);
+  }
+
+  private propose(c: Conversation, action: Action, out: string[]): void {
+    if (!brandConfig(c.ndr.brand).actions.includes(action.type)) {
+      c.state = 'needs_ops';
+      return this.reply(c, say('handoff', c.lang), out);
+    }
+    c.pending = action; c.state = 'confirming';
+    this.event(c, 'proposed', action.type);
+    this.reply(c, confirmText(action, c.lang), out);
+  }
+
+  private collectSlot(c: Conversation, u: Understanding, out: string[]): void {
+    const prev = c.pending?.type === 'reattempt' ? c.pending : c.partial;
+    const date = u.date ?? prev.date;
+    const slot = u.slot ?? prev.slot;
+    const options = allowedDates().map((d) => formatDate(d, c.lang)).join(', ');
+    c.pending = undefined; c.state = 'open';
+    if (date && !isAllowedDate(date)) {
+      c.partial = { ...c.partial, date: undefined, slot };
+      return this.reply(c, say('badDate', c.lang, options), out);
+    }
+    c.partial = { ...c.partial, date, slot };
+    if (!date) return this.reply(c, say('askDate', c.lang, options), out);
+    if (!slot) return this.reply(c, say('askSlot', c.lang, formatDate(date, c.lang)), out);
+    this.propose(c, { type: 'reattempt', date, slot }, out);
+  }
+
+  private async collectAddress(c: Conversation, text: string, u: Understanding, out: string[]): Promise<void> {
+    const found = u.intent === 'address' ? u : parseAddress(text);
+    const previous = c.pending?.type === 'address_update' ? c.pending.address : c.partial;
+    const p = {
+      line1: found.line1 ?? previous.line1,
+      landmark: found.landmark ?? previous.landmark,
+      pincode: found.badPincode ? undefined : found.pincode ?? previous.pincode,
+    };
+    // A plain reply to "which landmark?" or "which house number?" fills that gap.
+    if (u.intent === 'unclear' && !found.line1 && !found.landmark) {
+      if (!p.line1) p.line1 = text.trim();
+      else if (!p.landmark) p.landmark = text.trim();
+    }
+    c.partial = p; c.pending = undefined; c.state = 'open';
+    if (found.badPincode) return this.reply(c, say('badPincode', c.lang, found.badPincode), out);
+    if (p.pincode && !(await this.tmsFor(c.apiKey).isServiceable(p.pincode))) {
+      this.event(c, 'pincode_rejected', 'not serviceable');
+      c.partial = { ...p, pincode: undefined };
+      return this.reply(c, say('unservedPincode', c.lang, p.pincode), out);
+    }
+    if (!p.line1 && !p.landmark && !p.pincode) return this.reply(c, say('askAddress', c.lang), out);
+    if (!p.line1) return this.reply(c, say('askLine1', c.lang), out);
+    if (!p.pincode) return this.reply(c, say('askPincode', c.lang), out);
+    if (!p.landmark) return this.reply(c, say('askLandmark', c.lang), out);
+    this.propose(c, { type: 'address_update', address: { line1: p.line1, landmark: p.landmark, city: c.ndr.address.city, pincode: p.pincode } }, out);
+  }
+
+  private async execute(c: Conversation, action: Action, out: string[]): Promise<void> {
+    try {
+      const result = await this.tmsFor(c.apiKey).write(c.ndr.ndr_id, c.ndr.awb, action);
+      this.event(c, 'tms_write', `${action.type}: ${result}`);
+      c.state = 'resolved'; c.outcome = action.type; c.resolvedAt = now();
+      c.pending = undefined; c.partial = {};
+      this.reply(c, doneText(action, c.lang), out);
+    } catch (e) {
+      // Keep the pending action so ops (or the retry job) can see what the customer asked for.
+      this.event(c, 'tms_write_failed', e instanceof TmsError ? `${action.type}: ${e.code}` : action.type);
+      c.state = 'needs_ops';
+      this.reply(c, say('writeFailed', c.lang), out);
+    }
+  }
+
+  private async optOut(c: Conversation, out: string[]): Promise<void> {
+    // Record locally first: even if the TMS is down we must not message again.
+    this.store.optOut(c.apiKey, c.ndr.customer.phone);
+    c.state = 'opted_out'; c.pending = undefined; c.outcome = 'opt_out';
+    this.reply(c, say('optOut', c.lang), out);
+    try {
+      await this.tmsFor(c.apiKey).write(c.ndr.ndr_id, c.ndr.awb, { type: 'opt_out' });
+      this.event(c, 'tms_write', 'opt_out');
+    } catch {
+      this.event(c, 'tms_write_failed', 'opt_out');
+    }
+  }
+
+  // Called by a timer: one reminder, then hand to the ops desk.
+  remind(id: string, afterMs: number): Promise<void> {
+    return this.lock(id, async () => {
+      const c = this.store.get(id);
+      if (!c || c.takeover || c.customerReplied || c.state !== 'open') return;
+      if (Date.now() - Date.parse(c.lastActivityAt) < afterMs) return;
+      if (this.store.isOptedOut(c.apiKey, c.ndr.customer.phone)) return;
+      if (!c.reminded) {
+        c.reminded = true;
+        this.reply(c, say('reminder', c.lang, openingQuestion(c.ndr, c.lang)), []);
+        this.event(c, 'reminder_sent');
+      } else {
+        c.state = 'needs_ops';
+        this.event(c, 'handed_to_ops', 'no reply');
+      }
+      this.store.save(c);
+    });
+  }
+
+  // Ops console actions.
+  setTakeover(id: string, on: boolean): Promise<Conversation> {
+    return this.lock(id, async () => {
+      const c = this.store.get(id);
+      if (!c) throw new Error('NOT_FOUND');
+      c.takeover = on;
+      this.event(c, on ? 'human_takeover' : 'agent_resumed');
+      this.store.save(c);
+      return c;
+    });
+  }
+
+  opsMessage(id: string, text: string): Promise<Conversation> {
+    return this.lock(id, async () => {
+      const c = this.store.get(id);
+      if (!c) throw new Error('NOT_FOUND');
+      if (c.state === 'opted_out') throw new Error('OPTED_OUT');
+      c.messages.push({ from: 'ops', text, at: now() });
+      this.event(c, 'ops_message');
+      this.store.save(c);
+      return c;
+    });
+  }
+}

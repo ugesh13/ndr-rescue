@@ -1,0 +1,95 @@
+// Understands a customer message with plain rules. Runs first: it is free, instant,
+// testable, and keeps addresses on our server. The LLM only handles what this cannot.
+import type { Lang, Slot, Understanding } from './types.ts';
+import { addDays, todayIST } from './dates.ts';
+
+export function detectLang(text: string, current: Lang): Lang {
+  if (/[\u0B80-\u0BFF]/.test(text)) return 'ta';
+  if (/[\u0900-\u097F]/.test(text)) return 'hi';
+  if (/\b(hai|hain|nahi|nahin|haan|kal|parso|karo|kya|bhej|mein|mai|main|maine|aaj|chahiye|theek|toh|lunga|pe|ke)\b/i.test(text)) return 'hinglish';
+  // "ok" or a bare pincode says nothing about language, so keep what we had.
+  if (text.trim().split(/\s+/).length < 3) return current;
+  return 'en';
+}
+
+const has = (text: string, re: RegExp) => re.test(text);
+
+// \b only works for Latin letters, so Hindi and Tamil words are matched without it.
+const STOP = /^\s*(stop|unsubscribe|opt[\s-]?out|band karo|stop bhejna band karo|message band karo|बंद करो|रोको|நிறுத்து|நிறுத்துங்கள்)\s*[.!।]*\s*$|\b(stop (messaging|texting|sending)|do not (message|text|contact)|don't (message|text|contact)|message mat (karo|bhejo))\b|मैसेज मत|செய்தி அனுப்ப வேண்டாம்/i;
+const ABUSE = /\b(idiots?|useless|stupid|worst|go to hell|wasting my time|shut up|scam|fraud|pagal|bekaar|bekar|bakwas|dimaag mat|chutiya|bc|mc)\b|बेकार|पागल|बकवास|परेशान मत|பயனற்ற|தொல்லை|முட்டாள்/i;
+const DISCOUNT = /\b(discounts?|refunds?|cashback|coupon|offer do|free delivery|paise wapas|money back|compensation)\b|छूट|रिफंड|डिस्काउंट|தள்ளுபடி|பணத்தைத் திருப்பி/i;
+const RTO = /\b(never ordered|didn'?t order|did not order|not ordered|cancel|don'?t want|do not want|not interested|return it|send it back|nahi chahiye|nahin chahiye|order hi nahi|wapas (le|bhej))\b|ऑर्डर नहीं|रद्द|नहीं चाहिए|वापस ले|ஆர்டர் செய்யவில்லை|ரத்து|வேண்டாம்|திருப்பி/i;
+const PREPAID = /\b(online|upi|prepaid|gpay|google pay|phonepe|paytm|payment link|pay now|by card)\b|ऑनलाइन|ஆன்லைனில்|ஆன்லைன்/i;
+const OFFTOPIC = /\b(cricket|match|score|weather|recommend|movie|song|joke|who are you)\b|मैच|मौसम|மேட்ச்|வானிலை/i;
+const YES = /^\s*(yes|yeah|yep|y|ok|okay|sure|correct|confirm(ed)?|right|haan|han|ha|ji|sahi|theek|thik|हाँ|हां|जी|सही|ठीक|ஆம்|சரி|ஆமாம்)([\s,.!।]+(yes|correct|please|that'?s right|sahi|hai|theek|ji|है|सही|சரி))*[\s.!।]*$/i;
+const NO = /^\s*(no|nope|wrong|incorrect|nahi|nahin|galat|नहीं|गलत|இல்லை|தவறு)([\s,.!।]+(wrong|hai|है))*[\s.!।]*$/i;
+
+export function parseDate(text: string, today = todayIST()): string | undefined {
+  const t = text.toLowerCase();
+  if (has(t, /day after( tomorrow)?|\bparson?\b|परसों|நாளை மறுநாள்|நாளான்னைக்கு/)) return addDays(today, 2);
+  if (has(t, /\btomorrow\b|\btmrw\b|\bkal\b|कल|நாளை/)) return addDays(today, 1);
+  if (has(t, /\btoday\b|\baaj\b|आज|இன்று|இன்னைக்கு/)) return today;
+  const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+  const day = weekdays.findIndex((d) => t.includes(d));
+  if (day >= 0) {
+    const ahead = (day - new Date(today + 'T00:00:00Z').getUTCDay() + 7) % 7;
+    return addDays(today, ahead);
+  }
+  return undefined;
+}
+
+export function parseSlot(text: string): Slot | undefined {
+  const t = text.toLowerCase();
+  if (has(t, /morning|\bsubah\b|सुबह|காலை/)) return 'morning';
+  if (has(t, /afternoon|noon|\bdopahar\b|\bdopehar\b|दोपहर|மதியம்/)) return 'afternoon';
+  if (has(t, /evening|night|\bshaam\b|\bsham\b|शाम|மாலை/)) return 'evening';
+  return undefined;
+}
+
+const PIN_WORD = '(?:pin\\s*code|pincode|pin|पिनकोड|பின்கோடு)';
+const LANDMARK_AFTER = /(?:\bnear|\blandmark|\bopposite|\bopp\.?|\bbehind|\bnext to)\s*[:\-]?\s*([^,.।]+)/i;
+const LANDMARK_BEFORE = /,\s*([^,.।]+?)\s*(?:के पास|के सामने|\bke paas\b|\bke pass\b|\bke saamne\b|அருகில்|பக்கத்தில்)/i;
+
+export function parseAddress(text: string): Pick<Understanding, 'line1' | 'landmark' | 'pincode' | 'badPincode'> {
+  const out: Pick<Understanding, 'line1' | 'landmark' | 'pincode' | 'badPincode'> = {};
+  const pin = text.match(/(?<!\d)\d{6}(?!\d)/);
+  if (pin) out.pincode = pin[0];
+  else {
+    const bad = text.match(new RegExp(PIN_WORD + '\\s*(?:is|hai|:)?\\s*(\\d{3,8})', 'i'));
+    if (bad) out.badPincode = bad[1];
+  }
+  const landmark = text.match(LANDMARK_AFTER) ?? text.match(LANDMARK_BEFORE);
+  if (landmark) out.landmark = landmark[1].replace(/\d{6}/, '').trim() || undefined;
+
+  // Line 1 = the text with the intro sentence, landmark and pincode cut off.
+  const start = text.search(/\b(flat|house|plot|door|shop|h\.?no|no\.)\s*[-#:]?\s*\d+|\b[A-Z]-\d+\b|(?<!\d)\d{1,4}[,/]/i);
+  if (start >= 0) {
+    let rest = text.slice(start);
+    const cut = rest.search(new RegExp('\\bnear\\b|\\blandmark\\b|\\bopposite\\b|\\bbehind\\b|\\bnext to\\b|' + PIN_WORD + '|(?<!\\d)\\d{6}(?!\\d)', 'i'));
+    if (cut > 0) rest = rest.slice(0, cut);
+    if (out.landmark && rest.includes(out.landmark)) rest = rest.slice(0, rest.indexOf(out.landmark));
+    rest = rest.replace(/[\s,.;।-]+$/, '').trim();
+    if (rest.length >= 6) out.line1 = rest;
+  }
+  return out;
+}
+
+export function parseMessage(text: string, today = todayIST()): Understanding {
+  // Order matters: safety first, then the things that change the shipment.
+  if (has(text, STOP)) return { intent: 'stop' };
+  if (has(text, ABUSE)) return { intent: 'abuse' };
+  if (has(text, DISCOUNT)) return { intent: 'discount' };
+
+  const address = parseAddress(text);
+  if (address.line1 || address.pincode || address.badPincode) return { intent: 'address', ...address };
+  if (has(text, RTO)) return { intent: 'rto' };
+  if (has(text, PREPAID)) return { intent: 'prepaid' };
+
+  const date = parseDate(text, today);
+  const slot = parseSlot(text);
+  if (has(text, OFFTOPIC) && !slot) return { intent: 'offtopic' };
+  if (date || slot) return { intent: 'schedule', date, slot };
+  if (has(text, YES)) return { intent: 'yes' };
+  if (has(text, NO)) return { intent: 'no' };
+  return { intent: 'unclear', ...(address.landmark ? { landmark: address.landmark } : {}) };
+}
