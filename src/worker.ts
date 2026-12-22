@@ -128,8 +128,10 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
   if (path.startsWith('/api/ops/') || path === '/ops') checkOps(req, env);
 
   if (req.method === 'GET' && path === '/api/ops/conversations') {
-    const all = await app(env).store.recent();
-    return json({ metrics: metrics(all), conversations: all.map(view) });
+    // The list shows the latest chats; the numbers count every real chat.
+    const { store } = app(env);
+    const [latest, real] = await Promise.all([store.recent(), store.real()]);
+    return json({ metrics: metrics(real), conversations: latest.map(view) });
   }
   if (post && path === '/api/ops/pull') {
     const key = requireKey(env);

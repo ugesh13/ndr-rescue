@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { TmsClient } from '../src/tms.ts';
 import { Agent } from '../src/agent.ts';
-import { MemoryStore } from '../src/store.ts';
+import { MemoryStore, SupabaseStore } from '../src/store.ts';
+import { metrics } from '../src/metrics.ts';
 import { maskPII } from '../src/mask.ts';
 import { detectLang, fixTypos, parseMessage } from '../src/parse.ts';
 import { addDays, isSunday, todayIST } from '../src/dates.ts';
@@ -531,4 +532,24 @@ test('a finished chat is not chased', async () => {
   await agent.handle(c.id, 'yes');
   const state = (await store.get(c.id))!.state;
   if (state === 'resolved') assert.equal((await store.waitingForReply(new Date(Date.now() + 60_000).toISOString(), 4)).length, 0);
+});
+
+test('console numbers cover every real chat and no test runs', async () => {
+  const { agent, ndr, store } = setup('CUSTOMER_NOT_REACHABLE');
+  for (let i = 0; i < 203; i++) await agent.start('k', { ...ndr, ndr_id: 'N' + i, awb: 'R' + i });
+  for (let i = 0; i < 5; i++) await agent.start('k', { ...ndr, ndr_id: 'T' + i, awb: 'T' + i }, { testRun: true });
+  assert.equal(metrics(await store.real()).contacted, 203);
+  assert.equal(metrics(await store.recent()).contacted, 195);
+});
+
+test('the database read for metrics goes past one page of rows', async (t) => {
+  const asked: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    asked.push(url);
+    const rows = asked.length === 1 ? 1000 : 3;
+    return json(200, Array.from({ length: rows }, () => ({ data: { testRun: false } })));
+  });
+  assert.equal((await new SupabaseStore('http://db', 'k').real()).length, 1003);
+  assert.match(asked[0], /data->>testRun=eq\.false/);
+  assert.match(asked[1], /offset=1000/);
 });

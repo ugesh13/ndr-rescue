@@ -1,7 +1,8 @@
 // Numbers for the ops console.
 import type { Conversation } from './types.ts';
 
-export function metrics(all: Conversation[]) {
+export function metrics(given: Conversation[]) {
+  const all = given.filter((c) => !c.testRun);
   const contacted = all.filter((c) => c.messages.some((m) => m.from === 'agent'));
   const resolved = contacted.filter((c) => c.done && c.state !== 'opted_out');
   const rescued = resolved.filter((c) => c.outcome !== 'rto');

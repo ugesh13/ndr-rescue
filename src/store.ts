@@ -12,6 +12,8 @@ export interface Store {
   findByAwb(apiKey: string, awb: string): Promise<Conversation | undefined>;
   recent(limit?: number): Promise<Conversation[]>;
   waitingForReply(olderThan: string, limit: number): Promise<Conversation[]>;
+  // Every real customer chat, for the console numbers. Test-hook runs are left out.
+  real(): Promise<Conversation[]>;
   optOut(apiKey: string, phone: string): Promise<void>;
   isOptedOut(apiKey: string, phone: string): Promise<boolean>;
   // Runs fn while nobody else holds the same key.
@@ -30,6 +32,7 @@ export class MemoryStore implements Store {
   async get(id: string) { const r = this.rows.get(id); return r ? (JSON.parse(r) as Conversation) : undefined; }
   async findByAwb(apiKey: string, awb: string) { return this.list().find((c) => c.apiKey === apiKey && c.ndr.awb === awb); }
   async recent(limit = 200) { return this.list().slice(0, limit); }
+  async real() { return this.list().filter((c) => !c.testRun); }
   async waitingForReply(olderThan: string, limit: number) {
     return this.list().filter((c) => (c.state === 'open' || c.state === 'confirming') && !c.takeover && c.lastActivityAt < olderThan).slice(0, limit);
   }
@@ -83,6 +86,16 @@ export class SupabaseStore implements Store {
     return (await this.select(`tenant=eq.${tenantOf(apiKey)}&awb=eq.${encodeURIComponent(awb)}&order=created_at.desc&limit=1`))[0];
   }
   recent(limit = 200) { return this.select(`order=updated_at.desc&limit=${limit}`); }
+  async real() {
+    const all: Conversation[] = [];
+    // The database returns at most 1000 rows at a time.
+    for (let page = 1000; page === 1000;) {
+      const rows = await this.select(`data->>testRun=eq.false&order=id.asc&limit=1000&offset=${all.length}`);
+      all.push(...rows);
+      page = rows.length;
+    }
+    return all;
+  }
   waitingForReply(olderThan: string, limit: number) {
     return this.select(`data->>state=in.(open,confirming)&data->>takeover=eq.false&updated_at=lt.${olderThan}&order=updated_at.asc&limit=${limit}`);
   }
