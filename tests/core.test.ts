@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { TmsClient } from '../src/tms.ts';
 import { Agent } from '../src/agent.ts';
 import { MemoryStore } from '../src/store.ts';
@@ -422,4 +423,12 @@ test('road names and honest doubts are not abuse', () => {
   for (const text of doubts) assert.deepEqual([parseMessage(text).intent, parseMessage(text).topics], ['question', ['sender']], text);
   for (const text of ['this is a scam', 'total fraud company', 'tu mc hai', 'bc pareshan kar diya', 'you are useless'])
     assert.equal(parseMessage(text).intent, 'abuse', text);
+});
+
+test('the discovery note stays within two pages and keeps its metrics', () => {
+  const note = readFileSync(new URL('../docs/discovery.md', import.meta.url), 'utf8');
+  // Measured: 690 words with three tables prints on two A4 pages (11pt, 2 cm margins).
+  assert.ok(note.split(/\s+/).length <= 700, `${note.split(/\s+/).length} words`);
+  for (const must of ['31%', 'below 24%', 'above 70%', 'under 2 hours', 'under 30 minutes', 'Rs 10', '## Users', '## Scope', '## Not in scope', '## Risks'])
+    assert.ok(note.includes(must), must);
 });
