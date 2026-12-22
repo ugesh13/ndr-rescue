@@ -7,7 +7,7 @@ import type { Store } from './store.ts';
 import { detectLang, parseAddress, parseMessage } from './parse.ts';
 import { llmUnderstand } from './llm.ts';
 import { allowedDates, isAllowedDate } from './dates.ts';
-import { confirmText, answer, doneText, formatDate, opening, openingQuestion, say, statusText } from './replies.ts';
+import { confirmText, answer, doneText, formatDate, nudge, opening, openingQuestion, say, statusText } from './replies.ts';
 import { brandConfig } from './config.ts';
 import { log, looksLikeAddress, looksLikeQuestion } from './mask.ts';
 
@@ -138,6 +138,14 @@ export class Agent {
     return openingQuestion(c.ndr, c.lang);
   }
 
+  // After an answer: repeat an open yes/no, otherwise ask what we still need, but not twice in a row.
+  private afterAnswer(c: Conversation): string {
+    if (c.pending || c.done) return this.nextStep(c);
+    const ask = nudge(c.ndr, c.lang);
+    const last = c.messages.filter((m) => m.from === 'agent').at(-1)?.text ?? '';
+    return last.includes(ask) ? '' : ask;
+  }
+
   private async respond(c: Conversation, text: string, out: string[]): Promise<void> {
     c.lang = detectLang(text, c.lang);
     const u = await this.understand(c, text);
@@ -154,13 +162,14 @@ export class Agent {
     if (u.intent === 'offtopic') return this.reply(c, say('redirect', lang, this.nextStep(c)), out);
     // Questions and greetings change nothing: answer and stay where we are.
     if (u.intent === 'greeting') return this.reply(c, say('sure', lang, this.nextStep(c)), out);
-    if (u.intent === 'thanks') return this.reply(c, say('welcome', lang, c.done ? '' : this.nextStep(c)).trim(), out);
-    if (u.intent === 'question') {
+    if (u.intent === 'thanks') return this.reply(c, say('welcome', lang, c.done && !c.pending ? '' : this.afterAnswer(c)).trim(), out);
+    // "Which days can you come?" asks for the choices; it does not pick one.
+    if (u.intent === 'question' || (u.intent === 'schedule' && !u.date && !u.slot && u.topics?.includes('options'))) {
       const topics: Topic[] = u.topics?.length ? u.topics : ['other'];
       const facts = await this.answerAll(c, topics);
       // Once something is booked, "who are you?" needs only the fact, not the booking again.
       const showNext = !c.done || c.pending || topics.includes('time') || topics.includes('summary');
-      return this.reply(c, `${facts} ${showNext && !topics.includes('human') ? this.nextStep(c) : ''}`.trim(), out);
+      return this.reply(c, `${facts} ${showNext && !topics.includes('human') ? this.afterAnswer(c) : ''}`.trim(), out);
     }
     // A request that also asks something: answer first, then handle the request below.
     if (u.topics?.length) {

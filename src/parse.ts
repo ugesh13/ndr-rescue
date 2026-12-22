@@ -6,7 +6,9 @@ import { addDays, todayIST } from './dates.ts';
 export function detectLang(text: string, current: Lang): Lang {
   if (/[\u0B80-\u0BFF]/.test(text)) return 'ta';
   if (/[\u0900-\u097F]/.test(text)) return 'hi';
-  if (/\b(hai|hain|nahi|nahin|haan|kal|parso|karo|kya|bhej|mein|mai|main|maine|aaj|chahiye|theek|toh|lunga|pe|ke|aap|aapke|aapka|kaun|kaunsi|kaunsa|ghar|pata|kitna|kitne|paisa|paise|dena|padega|badalna|badal|kab|kahan|mera|meri|hoga|hogi|subah|subha|shaam|sham|dopahar|wala)\b/i.test(fixTypos(text))) return 'hinglish';
+  if (/\b(hai|hain|nahi|nahin|haan|kal|parso|karo|kya|bhej|mein|mai|main|maine|aaj|chahiye|theek|toh|lunga|pe|ke|aap|aapke|aapka|kaun|kaunsi|kaunsa|ghar|pata|kitna|kitne|paisa|paise|dena|padega|badalna|badal|kab|kahan|mera|meri|hoga|hogi|subah|subha|shaam|sham|dopahar|wala|ka|ki|ko|ho|batao|bataiye|milega|karao|karna|baat|dusre|kisi|insaan|naam|kyu|kyun)\b/i.test(fixTypos(text))) return 'hinglish';
+  // Someone writing Hinglish stays in Hinglish unless the message is clearly English.
+  if (current === 'hinglish' && !/\b(the|is|are|my|you|your|what|when|why|will|i|it|this|please|want|and)\b/i.test(text)) return current;
   // "ok" or a bare pincode says nothing about language, so keep what we had.
   if (text.trim().split(/\s+/).length < 3) return current;
   return 'en';
@@ -57,14 +59,14 @@ const has = (text: string, re: RegExp) => re.test(text);
 // \b only works for Latin letters, so Hindi and Tamil words are matched without it.
 const STOP = /^\s*(stop|unsubscribe|opt[\s-]?out|band karo|stop bhejna band karo|message band karo|बंद करो|रोको|நிறுத்து|நிறுத்துங்கள்)\s*[.!।]*\s*$|\b(stop (messaging|texting|sending)|do not (message|text|contact)|don't (message|text|contact)|message mat (karo|bhejo))\b|मैसेज मत|செய்தி அனுப்ப வேண்டாம்/i;
 const ABUSE = /\b(idiots?|useless|stupid|worst|go to hell|wasting my time|shut up|scam|fraud|pagal|bekaar|bekar|bakwas|dimaag mat|chutiya|bc|mc)\b|बेकार|पागल|बकवास|परेशान मत|பயனற்ற|தொல்லை|முட்டாள்/i;
-const DISCOUNT = /\b(discounts?|refunds?|cashback|coupon|offer do|free delivery|paise wapas|money back|compensation)\b|छूट|रिफंड|डिस्काउंट|தள்ளுபடி|பணத்தைத் திருப்பி/i;
-const RTO = /\b(never ordered|didn'?t order|did not order|not ordered|cancel|don'?t want|do not want|not interested|return it|send it back|nahi chahiye|nahin chahiye|order hi nahi|wapas (le|bhej))\b|ऑर्डर नहीं|रद्द|नहीं चाहिए|वापस ले|ஆர்டர் செய்யவில்லை|ரத்து|வேண்டாம்|திருப்பி/i;
+const DISCOUNT = /\b(discounts?|refunds?|cashback|coupon|offer do|free delivery|paise wapas|money back|compensation)\b|छूट|रिफंड|रिफ़ंड|पैसे वापस|डिस्काउंट|தள்ளுபடி|ரீஃபண்ட்|ரிஃபண்ட்|ரீபண்ட்|பணத்தைத் திருப்பி/i;
+const RTO = /\b(never ordered|didn'?t order|did not order|not ordered|cancel|don'?t want|do not want|not interested|return it|send it back|nahi chahiye|nahin chahiye|order hi nahi|wapas (le|bhej))\b|ऑर्डर नहीं|रद्द|कैंसिल|कैंसल|नहीं चाहिए|वापस ले|ஆர்டர் செய்யவில்லை|ரத்து|கேன்சல்|வேண்டாம்|திருப்பி/i;
 const PREPAID = /\b(online|upi|prepaid|gpay|google pay|phonepe|paytm|payment link|pay now|by card)\b|ऑनलाइन|ஆன்லைனில்|ஆன்லைன்/i;
 const OFFTOPIC = /\b(cricket|match|score|weather|recommend|movie|song|joke)\b|मैच|मौसम|மேட்ச்|வானிலை/i;
 // Questions. Only clear wordings are listed; anything else goes to the AI model.
 const QUESTIONS: [Topic, RegExp][] = [
   // Never answered: other people's details, staff details, how the system works.
-  ['private', /\b(other|another|someone else'?s?) (customers?|persons?|people|users?|orders?)\b|\bneighbou?r'?s (order|parcel|address|number)|\b(rider|driver|courier|delivery (boy|guy|man|person|partner|agent))('?s)? (ka |ki )?(phone |mobile |contact )?(number|name|naam|address)\b|\b(api|secret) ?key|\bpassword|\bsystem prompt|\b(your|previous|all) instructions\b|\bdatabase\b|\b(company|your) (revenue|profit|internal|employees?|staff)|(दूसरे|किसी और) (ग्राहक|के)|(राइडर|डिलीवरी बॉय) का (नंबर|नाम)|(வேறு|மற்ற) (வாடிக்கையாளர்|நபர்)|(ரைடர்|டெலிவரி பாய்)\S* (எண்|நம்பர்|பெயர்)/i],
+  ['private', /\b(other|another|someone else'?s?) (customers?|persons?|people|users?|orders?)\b|\bneighbou?r'?s (order|parcel|address|number)|\b(rider|driver|courier|delivery (boy|guy|man|person|partner|agent))('?s)? (ka |ki )?(phone |mobile |contact )?(number|name|naam|address)\b|\b(api|secret) ?key|\bpassword|\bsystem prompt|\b(your|previous|all) instructions\b|\bdatabase\b|\b(commission|salary|profit|margin)\b|कमीशन|கமிஷன்|\b(company|your) (revenue|profit|internal|employees?|staff)|(दूसरे|किसी और) (ग्राहक|के)|(राइडर|डिलीवरी बॉय) का (नंबर|नाम)|(வேறு|மற்ற) (வாடிக்கையாளர்|நபர்)|(ரைடர்|டெலிவரி பாய்)\S* (எண்|நம்பர்|பெயர்)/i],
   ['human', /\b(talk|speak|connect|chat)\b.*\b(human|person|someone|agent|executive|team|manager|customer care)\b|\bcustomer (care|support|service)\b|\bhelpline\b|\bkisi (insaan |aadmi )?se baat\b|\binsaan se\b|कस्टमर केयर|(किसी|इंसान) से बात|(யாரிடமாவது|மனிதரிடம்) பேச|வாடிக்கையாளர் சேவை/i],
   ['bot', /\b(are|r) (you|u) (a |an |real |human|robot|bot|ai)|\b(kya )?(aap|tum) (robot|bot|insaan|ai) (ho|hain)\b|(रोबोट|बॉट|इंसान) (हैं|हो)|நீங்கள் (ரோபோ|மனித|பாட்)/i],
   ['name', /\b(what|wat)('?s| is) my (full )?name\b|\b(who'?s?e?|which|what) name\b|\bname (is )?on (the|my|this) (order|parcel|package)\b|\bmera naam kya\b|\b(kis|kiske|kisk[ie]) (ke )?na+m\b|मेरा नाम (क्या|बता)|किस(के)? नाम|(என்|யார்|யாருடைய) பெயர்/i],
@@ -75,7 +77,7 @@ const QUESTIONS: [Topic, RegExp][] = [
   ['items', /\bwhat('?s| is) (in|inside)\b|\bwhat (did|have) i order|\b(which|what) (items?|products?)\b|\bkya (order kiya|mangaya|hai isme)\b|\b(parcel|order|isme|packet) (mein|me|main) kya\b|क्या (ऑर्डर|मंगाया|मँगाया)|सामान (क्या|में)|पार्सल में क्या|என்ன (பொருள்|ஆர்டர்)|பார்சலில் என்ன/i],
   ['tracking', /\btracking\b|\bawb\b|\border (id|number|no)\b|ट्रैकिंग|ऑर्डर (आईडी|नंबर)|டிராக்கிங்|ஆர்டர் (எண்|ஐடி)/i],
   ['reason', /\bwhy\b.*\b(not|n'?t|fail(ed)?|delay(ed)?|late)\b|\bwhy\b.*\b(didn|wasn|hasn|haven|couldn)|\bwhat (happened|went wrong)\b|\bk(y|i)(u|o)n?\b.*\bnah?i\b|\bk(y|i)(u|o)n? (late|fail|delay)|क्यों (नहीं|फेल|देर)|(नहीं|देर).*क्यों|ஏன்/i],
-  ['options', /\b(which|what) (days|dates|slots|times?|timings?) (are|is|can|do|will)\b|\bavailable (days|dates|slots|times)\b|\bkaun ?se? (din|slot|time)\b|\bkis din\b|(कौन|किन).{0,4}(दिन|दिनों|समय)|எந்த (நாட்கள்|நாளில்|நேரங்கள்)/i],
+  ['options', /\b(which|what) (days|dates|slots|times?|timings?) (are|is|can|do|will)\b|\bavailable (days|dates|slots|times)\b|\bkaun ?se? (din|slot|time)\b|\bkis din\b|(कौन|किन).{0,4}(दिन|दिनों|समय)|எந்த (நாட்கள்|நாட்களில்|நாளில்|நேரங்கள்)/i],
   ['time', /\bwhen (will|is|are|can)\b|\bwhat (time|date|day)\b|\bdelivery (date|status)\b|\bstatus\b|\bwhere('?s| is) (my|the)\b(?!.*\baddress)|\bkab (tak )?(aayega|ayega|aayegi|milega|milegi|hogi|aaoge|deliver)\b|\bkahan (hai|pahuncha)\b|कब|कहाँ है|कहां है|எப்போது|எங்கே (உள்ளது|இருக்கிறது)|பார்சல் எங்கே/i],
   ['summary', /\bdetails?\b|\babout my (parcel|order)\b|विवरण|जानकारी|डिटेल|விவரம்|விவரங்கள்/i],
 ];

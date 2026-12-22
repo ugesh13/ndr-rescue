@@ -183,6 +183,16 @@ export const openingQuestion = (ndr: Ndr, lang: Lang) => {
   return q[0].toUpperCase() + q.slice(1);
 };
 
+// A short reminder of what we still need, for use after answering a question.
+const NUDGE: Record<Lang, string> = {
+  en: 'Which day and time should we deliver?',
+  hi: 'किस दिन और किस समय डिलीवरी करें?',
+  hinglish: 'Kis din aur kis time delivery karein?',
+  ta: 'எந்த நாள், எந்த நேரம் டெலிவரி செய்யலாம்?',
+};
+export const nudge = (ndr: Ndr, lang: Lang) =>
+  ndr.reason_code === 'ADDRESS_ISSUE' ? say('askAddress', lang) : NUDGE[lang];
+
 // Where things stand after something was written to the TMS.
 export function statusText(done: Action, lang: Lang): string {
   const d = done.type === 'reattempt' ? `${formatDate(done.date, lang)}, ${SLOT[lang][done.slot]}` : '';
