@@ -91,7 +91,7 @@ export class Agent {
   private async understand(c: Conversation, text: string): Promise<Understanding> {
     const rules = parseMessage(text);
     if (rules.intent !== 'unclear') return rules;
-    const known = [c.ndr.customer.name, c.ndr.customer.phone, c.ndr.address.line1];
+    const known = [c.ndr.customer.name, ...c.ndr.customer.name.split(' '), c.ndr.customer.phone, c.ndr.address.line1];
     // Legal: addresses never go to the AI model. Anything address-like stays on our server,
     // and while we are waiting for an address only an obvious question is sent.
     const awaitingAddress = c.partial.wantsAddress || c.partial.line1 !== undefined || c.partial.pincode !== undefined

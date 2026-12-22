@@ -344,3 +344,54 @@ test('rejecting the day already proposed drops it', async () => {
   await agent.handle(conversation.id, 'yes');
   assert.equal(writes.length, 0);
 });
+
+// Records exactly what would leave our server for the AI model.
+async function sentToModel(messages: string[]) {
+  const sent: string[] = [];
+  const realFetch = globalThis.fetch;
+  const env = { ...process.env };
+  Object.assign(process.env, { LLM_BASE_URL: 'http://llm', LLM_API_KEY: 'test', LLM_MODEL: 'test' });
+  globalThis.fetch = async (_u, init) => {
+    sent.push(JSON.parse(init!.body as string).messages[1].content);
+    return json(200, { choices: [{ message: { content: '{"intent":"unclear"}' } }] });
+  };
+  try {
+    for (const text of messages) {
+      const { agent, ndr } = setup('CUSTOMER_NOT_REACHABLE');
+      const { conversation } = await agent.start('k', ndr);
+      await agent.handle(conversation.id, text);
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+    process.env = env;
+  }
+  return sent.join('\n');
+}
+
+test('phone numbers in any layout never reach the AI model', async () => {
+  const out = await sentToModel([
+    'my number is 98765 43210 ring me', 'reach me on 98-76-54-32-10', 'call 9 8 7 6 5 4 3 2 1 0 pls', 'alternate no. 044 2345 6789',
+    'try (98765).43210 after lunch', 'nine eight seven six five four three two one zero is my number',
+    'mera number nau aath saat chhe paanch char teen do ek shunya hai', 'मेरा नंबर ९८७६५४३२१० है', 'नंबर नौ आठ सात छह पांच चार तीन दो एक',
+    'என் எண் ஒன்பது எட்டு ஏழு ஆறு ஐந்து நான்கு மூன்று',
+  ]);
+  assert.doesNotMatch(out, /(\p{Nd}[\s().-]*){7}/u);
+  assert.doesNotMatch(out, /nine eight seven|nau aath saat|नौ आठ सात|ஒன்பது எட்டு ஏழு/);
+});
+
+test('addresses without the usual words never reach the AI model', async () => {
+  const out = await sentToModel([
+    'I stay at sharma bhavan, tilak chowk', 'come to Krishna Kunj opp. water tank', 'we live in Anna Salai second left',
+    'my home is Lotus Villa behind the big mall', 'mera ghar Ram Bagh wali kothi hai', 'hum Shanti Niwas mein rehte hain',
+    'अगर आप आएँ तो शर्मा निवास, तिलक चौक', 'हम गांधी चौक के आगे रहते हैं', 'நாங்கள் அண்ணா சாலையில் வசிக்கிறோம்', 'எங்கள் வீடு லட்சுமி இல்லம்',
+  ]);
+  assert.equal(out, '');
+});
+
+test('the first name is hidden, and ordinary messages still reach the AI model', async () => {
+  const out = await sentToModel(['asha here, can someone sort this out', 'parcel ka kuch karo yaar jaldi']);
+  assert.doesNotMatch(out, /asha/i);
+  assert.match(out, /kuch karo/);
+  for (const line of [JSON.stringify({ at: '2026-12-22T13:21:03.219Z', conversation: '12345678-1234-4123-8123-446655440000', awb: 'DLVSC2D3354F' })])
+    assert.equal(maskPII(line), line);
+});
