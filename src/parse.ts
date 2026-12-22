@@ -1,6 +1,7 @@
 // Understands a customer message with plain rules. Runs first: it is free, instant,
 // testable, and keeps addresses on our server. The LLM only handles what this cannot.
 import type { Lang, Slot, Topic, Understanding } from './types.ts';
+import { looksLikeAddress } from './mask.ts';
 import { addDays, todayIST } from './dates.ts';
 
 export function detectLang(text: string, current: Lang): Lang {
@@ -194,6 +195,23 @@ export function parseAddress(text: string): Pick<Understanding, 'line1' | 'landm
     if (rest.length >= 6) out.line1 = rest;
   }
   return out;
+}
+
+// "Give me a moment" or "I don't know" answers our question without being an address.
+const CHATTER = new RegExp([
+  "\\b(?:wait|hold on|moment|minute|second|not sure|not now|not yet|no idea|don['’]?t know|do not know|dont know|let me|i['’]?ll|i will|i am|i['’]m|later|busy|sorry|thanks?)\\b",
+  '\\b(?:ruk|ruko|rukiye|rukna|pata nahi|pata nahin|nahi pata|nahin pata|maloom nahi|malum nahi|baad mein|baad me|abhi|batata|batati|bataunga|bataungi|dekhta|dekhti|dekh ke)\\b',
+  'रुक|मिनट|पता नहीं|नहीं पता|मालूम नहीं|बाद में|अभी|बताता|बताती|बताऊँगा|बताऊंगा|देखकर|देखता',
+  'நிமிடம்|நிமிஷம்|காத்திரு|இருங்கள்|இருங்க|தெரியாது|தெரியவில்லை|தெரியல|பிறகு|அப்புறம்|சொல்கிறேன்|சொல்றேன்',
+].join('|'), 'i');
+
+// Is this free-text reply usable as the house address or the landmark we asked for?
+// A house address needs a number or a place word; a landmark may be just a shop name.
+export function isAddressText(text: string, field: 'line1' | 'landmark'): boolean {
+  const t = text.trim();
+  if (!t || t.includes('?') || CHATTER.test(t)) return false;
+  if (field === 'line1') return /\d/.test(t) || looksLikeAddress(t);
+  return looksLikeAddress(t) || t.split(/\s+/).length <= 6;
 }
 
 export function parseMessage(text: string, today = todayIST()): Understanding {

@@ -478,3 +478,29 @@ test('late at night today is not offered, and a late yes does not book a past sl
   assert.match(replies.join(' '), /23 /);
   assert.doesNotMatch(replies.join(' '), /22 /);
 });
+
+test('chatter is never saved as a landmark or a house address', async () => {
+  const junk = ['not sure about the pin, give me a moment', 'wait let me check', 'I dont know, will tell you later', 'ek minute ruko',
+    'pata nahi, baad mein batata hoon', 'एक मिनट रुकिए', 'मुझे नहीं पता', 'ஒரு நிமிடம் இருங்கள்', 'எனக்குத் தெரியாது'];
+  for (const landmark of ['SBI ATM', 'Reliance Fresh', 'बड़ा पीपल का पेड़', 'அம்மன் கோவில்', 'blue gate wali gali']) {
+    const { agent, ndr, writes } = setup('ADDRESS_ISSUE');
+    const { conversation } = await agent.start('k', ndr);
+    await agent.handle(conversation.id, 'Flat 3, MG Road, pincode 110001');
+    for (const text of junk.slice(0, 2)) await agent.handle(conversation.id, text);
+    await agent.handle(conversation.id, landmark);
+    await agent.handle(conversation.id, 'yes');
+    assert.equal(writes.length, 1, landmark);
+    assert.equal(writes[0].type === 'address_update' && writes[0].address.landmark, landmark);
+  }
+  for (const text of junk) {
+    for (const before of ['Flat 3, MG Road, pincode 110001', 'pincode 110001']) {
+      const { agent, ndr, writes } = setup('ADDRESS_ISSUE');
+      const { conversation } = await agent.start('k', ndr);
+      await agent.handle(conversation.id, before);
+      await agent.handle(conversation.id, text);
+      const c = await agent.handle(conversation.id, 'yes');
+      assert.equal(writes.length, 0, text + ' / ' + c.join(' '));
+      assert.doesNotMatch(c.join(' '), new RegExp(text.slice(0, 8)), text);
+    }
+  }
+});

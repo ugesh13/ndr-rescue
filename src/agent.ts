@@ -4,7 +4,7 @@ import type { Action, Conversation, Lang, Ndr, Topic, Understanding } from './ty
 import type { TmsClient } from './tms.ts';
 import { TmsError } from './tms.ts';
 import type { Store } from './store.ts';
-import { detectLang, parseAddress, parseMessage } from './parse.ts';
+import { detectLang, isAddressText, parseAddress, parseMessage } from './parse.ts';
 import { llmUnderstand } from './llm.ts';
 import { allowedDates, isAllowedDate, isSlotOver, openSlots } from './dates.ts';
 import { confirmText, answer, doneText, formatDate, formatSlot, nudge, opening, openingQuestion, say, statusText } from './replies.ts';
@@ -285,8 +285,13 @@ export class Agent {
     };
     // A plain reply to "which landmark?" or "which house number?" fills that gap.
     if (u.intent === 'unclear' && !found.line1 && !found.landmark) {
-      if (!p.line1) p.line1 = text.trim();
-      else if (!p.landmark) p.landmark = text.trim();
+      const field = !p.line1 ? 'line1' : !p.landmark ? 'landmark' : undefined;
+      if (field && isAddressText(text, field)) p[field] = text.trim();
+      // Keeps asking for the missing part; after three such replies a person takes over.
+      else if (field && ++c.unclearCount >= 3) {
+        this.handOff(c, 'could not get the address');
+        return this.reply(c, say('handoff', c.lang), out);
+      }
     }
     c.partial = p; c.pending = undefined; c.state = 'open';
     if (found.badPincode) return this.reply(c, say('badPincode', c.lang, found.badPincode), out);
