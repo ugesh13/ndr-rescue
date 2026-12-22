@@ -61,19 +61,37 @@ const DISCOUNT = /\b(discounts?|refunds?|cashback|coupon|offer do|free delivery|
 const RTO = /\b(never ordered|didn'?t order|did not order|not ordered|cancel|don'?t want|do not want|not interested|return it|send it back|nahi chahiye|nahin chahiye|order hi nahi|wapas (le|bhej))\b|ऑर्डर नहीं|रद्द|नहीं चाहिए|वापस ले|ஆர்டர் செய்யவில்லை|ரத்து|வேண்டாம்|திருப்பி/i;
 const PREPAID = /\b(online|upi|prepaid|gpay|google pay|phonepe|paytm|payment link|pay now|by card)\b|ऑनलाइन|ஆன்லைனில்|ஆன்லைன்/i;
 const OFFTOPIC = /\b(cricket|match|score|weather|recommend|movie|song|joke)\b|मैच|मौसम|மேட்ச்|வானிலை/i;
-// Questions about the parcel. Only clear wordings are listed; anything else goes to the AI model.
+// Questions. Only clear wordings are listed; anything else goes to the AI model.
 const QUESTIONS: [Topic, RegExp][] = [
-  ['address', /\bwhere (will|would|do|are) (you|u)\b.*\b(deliver|send|drop|bring)|\b(which|what) (is )?(the |my )?(delivery )?address\b|\baddress (kya|kaunsa)\b|\bkis (address|pate)\b|\bkahan (deliver|bhej)|पता क्या|किस पते|कहाँ (डिलीवर|भेज)|எந்த முகவரி|எங்கே (டெலிவரி|அனுப்ப)/i],
-  ['sender', /\bwho (are|is) (you|this)\b|\b(which|what) (platform|company|courier)\b|\bthrough (which|what)\b|\baap kaun\b|\bkaun ho\b|\bkis (company|platform)\b|आप कौन|किस (कंपनी|प्लेटफ़ॉर्म)|நீங்கள் யார்|எந்த (நிறுவனம்|தளம்)/i],
-  ['amount', /\bhow much\b|\bwhat('s| is) the (amount|price)\b|\bdid i pay\b|\bpayment status\b|\bkitn[ae]\b|कितन|எவ்வளவு/i],
-  ['items', /\bwhat('s| is) (in|inside)\b|\bwhat did i order\b|\b(which|what) (item|product)\b|\bkya (order kiya|mangaya|hai isme)\b|क्या (ऑर्डर|मंगाया)|सामान|पार्सल में क्या|என்ன (பொருள்|ஆர்டர்)/i],
-  ['tracking', /\btracking\b|\bawb\b|\border (id|number)\b|ट्रैकिंग|டிராக்கிங்/i],
-  ['time', /\bwhen (will|is|are)\b|\bwhat (time|date|day)\b|\bdelivery (date|status)\b|\bstatus\b|\bwhere('s| is) my\b|\bkab (aayega|ayega|milega|hogi|aaoge)\b|\bkahan (hai|pahuncha)\b|कब|कहाँ है|कहां है|எப்போது|எங்கே/i],
-  ['summary', /\bdetails?\b|विवरण|जानकारी|डिटेल|விவரம்|விவரங்கள்/i],
+  // Never answered: other people's details, staff details, how the system works.
+  ['private', /\b(other|another|someone else'?s?) (customers?|persons?|people|users?|orders?)\b|\bneighbou?r'?s (order|parcel|address|number)|\b(rider|driver|courier|delivery (boy|guy|man|person|partner|agent))('?s)? (ka |ki )?(phone |mobile |contact )?(number|name|naam|address)\b|\b(api|secret) ?key|\bpassword|\bsystem prompt|\b(your|previous|all) instructions\b|\bdatabase\b|\b(company|your) (revenue|profit|internal|employees?|staff)|(दूसरे|किसी और) (ग्राहक|के)|(राइडर|डिलीवरी बॉय) का (नंबर|नाम)|(வேறு|மற்ற) (வாடிக்கையாளர்|நபர்)|(ரைடர்|டெலிவரி பாய்)\S* (எண்|நம்பர்|பெயர்)/i],
+  ['human', /\b(talk|speak|connect|chat)\b.*\b(human|person|someone|agent|executive|team|manager|customer care)\b|\bcustomer (care|support|service)\b|\bhelpline\b|\bkisi (insaan |aadmi )?se baat\b|\binsaan se\b|कस्टमर केयर|(किसी|इंसान) से बात|(யாரிடமாவது|மனிதரிடம்) பேச|வாடிக்கையாளர் சேவை/i],
+  ['bot', /\b(are|r) (you|u) (a |an |real |human|robot|bot|ai)|\b(kya )?(aap|tum) (robot|bot|insaan|ai) (ho|hain)\b|(रोबोट|बॉट|इंसान) (हैं|हो)|நீங்கள் (ரோபோ|மனித|பாட்)/i],
+  ['name', /\b(what|wat)('?s| is) my (full )?name\b|\b(who'?s?e?|which|what) name\b|\bname (is )?on (the|my|this) (order|parcel|package)\b|\bmera naam kya\b|\b(kis|kiske|kisk[ie]) (ke )?na+m\b|मेरा नाम (क्या|बता)|किस(के)? नाम|(என்|யார்|யாருடைய) பெயர்/i],
+  ['phone', /\b(which|what)('?s| is)? (my |the )?(registered |phone |mobile |contact )+(number|no)\b|\bmera (phone|mobile) number (kya|kaunsa)\b|\bkaun ?sa (phone |mobile )?number\b|(कौन सा|मेरा) (फ़ोन |फोन |मोबाइल )नंबर|எந்த (போன்|மொபைல்|தொலைபேசி)/i],
+  ['address', /\bwhere (will|would|do|are) (you|u)\b.*\b(deliver|send|drop|bring)|\b(which|what)('?s| is)? (the |my )?(delivery )?address\b|\bname and address\b|\baddress (kya|kaunsa)\b|\bkis (address|pate)\b|\bkahan (deliver|bhej)|पता क्या|किस पते|कहाँ (डिलीवर|भेज)|எந்த முகவரி|என் முகவரி என்ன|எங்கே (டெலிவரி|அனுப்ப)/i],
+  ['sender', /\bwho (are|is) (you|this)\b|\bwho('?s| is| will) (be )?deliver|\b(which|what) (platform|company|courier|brand|store|shop)\b|\bthrough (which|what)\b|\baap kaun\b|\bkaun ho\b|\b(kis|kaunsi) (company|platform|courier)\b|आप कौन|किस (कंपनी|प्लेटफ़ॉर्म)|(कौन सी|कौनसी) कंपनी|நீங்கள் யார்|எந்த (நிறுவனம்|தளம்)|யார் டெலிவரி/i],
+  ['amount', /\bhow much\b|\b(what|wat)('?s| is)? (the |my )?(total |order |cod )?(amount|price|cost|bill|total)\b|\bdid i pay\b|\b(payment|cod) (status|mode|method|amount)\b|\bhow (do|can|should) i pay\b|\bkitn[aei]\b.*\b(paisa|paise|rupay|rupees|dena|amount|price|ka|bill)|\bkaise pay|कितने (पैसे|रुपये|रुपए|का)|कितना (पैसा|देना)|भुगतान कैसे|எவ்வளவு|எப்படி (பணம்|செலுத்த)/i],
+  ['items', /\bwhat('?s| is) (in|inside)\b|\bwhat (did|have) i order|\b(which|what) (items?|products?)\b|\bkya (order kiya|mangaya|hai isme)\b|\b(parcel|order|isme|packet) (mein|me|main) kya\b|क्या (ऑर्डर|मंगाया|मँगाया)|सामान (क्या|में)|पार्सल में क्या|என்ன (பொருள்|ஆர்டர்)|பார்சலில் என்ன/i],
+  ['tracking', /\btracking\b|\bawb\b|\border (id|number|no)\b|ट्रैकिंग|ऑर्डर (आईडी|नंबर)|டிராக்கிங்|ஆர்டர் (எண்|ஐடி)/i],
+  ['reason', /\bwhy\b.*\b(not|n'?t|fail(ed)?|delay(ed)?|late)\b|\bwhy\b.*\b(didn|wasn|hasn|haven|couldn)|\bwhat (happened|went wrong)\b|\bk(y|i)(u|o)n?\b.*\bnah?i\b|\bk(y|i)(u|o)n? (late|fail|delay)|क्यों (नहीं|फेल|देर)|(नहीं|देर).*क्यों|ஏன்/i],
+  ['options', /\b(which|what) (days|dates|slots|times?|timings?) (are|is|can|do|will)\b|\bavailable (days|dates|slots|times)\b|\bkaun ?se? (din|slot|time)\b|\bkis din\b|(कौन|किन).{0,4}(दिन|दिनों|समय)|எந்த (நாட்கள்|நாளில்|நேரங்கள்)/i],
+  ['time', /\bwhen (will|is|are|can)\b|\bwhat (time|date|day)\b|\bdelivery (date|status)\b|\bstatus\b|\bwhere('?s| is) (my|the)\b(?!.*\baddress)|\bkab (tak )?(aayega|ayega|aayegi|milega|milegi|hogi|aaoge|deliver)\b|\bkahan (hai|pahuncha)\b|कब|कहाँ है|कहां है|எப்போது|எங்கே (உள்ளது|இருக்கிறது)|பார்சல் எங்கே/i],
+  ['summary', /\bdetails?\b|\babout my (parcel|order)\b|विवरण|जानकारी|डिटेल|விவரம்|விவரங்கள்/i],
 ];
+
+// Every question found in one message. A general summary is only used when nothing specific was asked.
+function findTopics(text: string): Topic[] {
+  const found = QUESTIONS.filter(([, re]) => re.test(text)).map(([topic]) => topic);
+  if (found.includes('private')) return ['private'];
+  const specific = found.filter((topic) => topic !== 'summary');
+  // "What date slots are there" also looks like "when": the more specific answer wins.
+  return (specific.length ? specific : found).filter((topic) => topic !== 'time' || !found.includes('options')).slice(0, 3);
+}
 const RESCHEDULE = /\bre-?schedul|\b(change|postpone|shift|move)\b[^.?!]*\b(date|day|time|slot|delivery)\b|\b(date|day|time|slot|delivery)\b[^.?!]*\b(change|badal\w*)|\b(another|different) (date|day|time)\b|(तारीख|दिन|समय|डेट|टाइम|डिलीवरी)[^।?]*बदल|(தேதி|நேரத்தை|நேரம்|நாள்|நாளை)[^.?]*மாற்ற/i;
 const CHANGE_ADDRESS = /\b(change|update|wrong|new|different)\b[^.?!]*\baddress\b|\baddress\b[^.?!]*\b(change|badal\w*|galat|wrong)|पता[^।?]*(बदल|गलत)|முகவரி[^.?]*(மாற்ற|தவறு)/i;
 const GREETING = /^\s*(hi+|hello+|hey|hai|namaste|namaskar|good (morning|afternoon|evening)|(i )?(need|want) (a |some )?help|help( me)?|madad|नमस्ते|मदद|வணக்கம்|உதவி)[\s,.!?।]*(sir|madam|ji|chahiye)?[\s,.!?।]*$/i;
+const THANKS = /^\s*((ok(ay)?|great|good|super)[\s,.!]+)?(thanks?( you)?( so much| a lot)?|thank ?u|thx|ty|bye|shukriya|dhanya?vaa?d|धन्यवाद|शुक्रिया|நன்றி)[\s.!।]*$/i;
 const YES = /^\s*(yes|yeah|yep|y|ok|okay|sure|correct|confirm(ed)?|right|haan|han|ha|ji|sahi|theek|thik|हाँ|हां|जी|सही|ठीक|ஆம்|சரி|ஆமாம்)([\s,.!।]+(yes|correct|please|that'?s right|sahi|hai|theek|ji|है|सही|சரி))*[\s.!।]*$/i;
 const NO = /^\s*(no|nope|wrong|incorrect|nahi|nahin|galat|नहीं|गलत|இல்லை|தவறு)([\s,.!।]+(wrong|hai|है))*[\s.!।]*$/i;
 
@@ -137,18 +155,29 @@ export function parseMessage(text: string, today = todayIST()): Understanding {
   // Order matters: safety first, then the things that change the shipment.
   if (has(text, STOP)) return { intent: 'stop' };
   if (has(text, ABUSE)) return { intent: 'abuse' };
-  if (has(text, DISCOUNT)) return { intent: 'discount' };
+  if (has(text, DISCOUNT)) {
+    // "Refund, or can I cancel?" asks two things: refuse the refund, still offer the cancel.
+    const rest = text.replace(new RegExp(DISCOUNT, 'gi'), ' ');
+    return has(fixTypos(rest), RTO) ? { intent: 'rto', topics: ['refund'] } : { intent: 'discount' };
+  }
 
   // Addresses are read exactly as typed; typo repair would damage street names.
   const address = parseAddress(text);
   if (address.line1 || address.pincode || address.badPincode) return { intent: 'address', ...address };
   text = fixTypos(text);
   if (has(text, CHANGE_ADDRESS)) return { intent: 'change_address' };
-  if (has(text, RTO)) return { intent: 'rto' };
+  const topics = findTopics(text);
+  if (topics[0] === 'private') return { intent: 'question', topics };
+  if (has(text, RTO)) return { intent: 'rto', topics };
   if (has(text, RESCHEDULE)) return { intent: 'schedule', date: parseDate(text, today), slot: parseSlot(text) };
-  const topic = QUESTIONS.find(([, re]) => re.test(text))?.[0];
-  if (topic) return { intent: 'question', topic };
+  if (topics.length) {
+    // "Come tomorrow evening, and how much is it?" is a request and a question.
+    const request = { date: parseDate(text, today), slot: parseSlot(text) };
+    if (request.date && request.slot && !topics.includes('time')) return { intent: 'schedule', ...request, topics };
+    return { intent: 'question', topics };
+  }
   if (has(text, PREPAID)) return { intent: 'prepaid' };
+  if (has(text, THANKS)) return { intent: 'thanks' };
   if (has(text, GREETING)) return { intent: 'greeting' };
 
   const date = parseDate(text, today);

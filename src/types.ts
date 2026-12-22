@@ -30,14 +30,16 @@ export type Action =
   | { type: 'rto'; reason: string }
   | { type: 'opt_out' };
 
-export type Topic = 'address' | 'sender' | 'time' | 'amount' | 'items' | 'tracking' | 'summary' | 'other';
+// What a customer can ask about. 'private' = things we must not share, 'other' = we have no answer.
+export type Topic = 'name' | 'phone' | 'address' | 'sender' | 'time' | 'options' | 'amount' | 'items' | 'tracking'
+  | 'reason' | 'summary' | 'refund' | 'bot' | 'private' | 'human' | 'other';
 
 // What we understood from one customer message.
 export interface Understanding {
   intent: 'stop' | 'abuse' | 'discount' | 'rto' | 'prepaid' | 'address' | 'schedule'
         | 'yes' | 'no' | 'offtopic' | 'unclear'
-        | 'question' | 'greeting' | 'change_address';
-  topic?: Topic;          // for questions about the parcel
+        | 'question' | 'greeting' | 'thanks' | 'change_address';
+  topics?: Topic[];       // questions in the message; can come together with a request
   lang?: Lang;
   date?: string;          // YYYY-MM-DD
   slot?: Slot;

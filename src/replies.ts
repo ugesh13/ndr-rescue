@@ -1,6 +1,7 @@
 // Every sentence the agent can say, in four languages. Fixed templates mean the agent
 // cannot invent a discount or a refund, and replies cost nothing.
-import type { Action, Lang, Ndr, Slot, Topic } from './types.ts';
+import type { Action, Lang, Ndr, Reason, Slot, Topic } from './types.ts';
+import { allowedDates } from './dates.ts';
 
 const SLOT: Record<Lang, Record<Slot, string>> = {
   en: { morning: 'morning', afternoon: 'afternoon', evening: 'evening' },
@@ -16,7 +17,7 @@ export const formatDate = (date: string, lang: Lang) =>
 type Key =
   | 'askSlot' | 'askDate' | 'badDate' | 'askAddress' | 'askLine1' | 'askLandmark' | 'askPincode'
   | 'badPincode' | 'unservedPincode' | 'askAgain' | 'redirect' | 'noPromise' | 'abuse' | 'optOut'
-  | 'handoff' | 'writeFailed' | 'noInfo' | 'reminder' | 'yesNo' | 'noOffer' | 'sure';
+  | 'handoff' | 'writeFailed' | 'noInfo' | 'reminder' | 'yesNo' | 'noOffer' | 'sure' | 'welcome';
 
 const TEXT: Record<Key, Record<Lang, string>> = {
   askSlot: {
@@ -119,6 +120,11 @@ const TEXT: Record<Key, Record<Lang, string>> = {
     hi: 'जी, मैं मदद करता हूँ। {x}',
     hinglish: 'Ji, main help karta hoon. {x}',
     ta: 'நிச்சயமாக உதவுகிறேன். {x}' },
+  welcome: {
+    en: 'You are welcome. {x}',
+    hi: 'आपका स्वागत है। {x}',
+    hinglish: 'Aapka swagat hai. {x}',
+    ta: 'நன்றி. {x}' },
   yesNo: {
     en: 'Please reply Yes to confirm, or tell me what to change.',
     hi: 'पुष्टि के लिए "हाँ" लिखें, या बताइए क्या बदलना है।',
@@ -189,29 +195,68 @@ export function statusText(done: Action, lang: Lang): string {
   return t[done.type]?.[lang] ?? '';
 }
 
+// Why the last attempt failed, as the courier reported it. The courier's raw notes are never shown.
+const REASON: Record<Reason, Record<Lang, string>> = {
+  CUSTOMER_NOT_REACHABLE: { en: 'they could not reach you', hi: 'आपसे संपर्क नहीं हो पाया', hinglish: 'aapse contact nahi ho paaya', ta: 'உங்களைத் தொடர்பு கொள்ள முடியவில்லை' },
+  ADDRESS_ISSUE: { en: 'they could not find the address', hi: 'पता नहीं मिला', hinglish: 'address nahi mila', ta: 'முகவரியைக் கண்டுபிடிக்க முடியவில்லை' },
+  CUSTOMER_REFUSED: { en: 'the parcel was not accepted', hi: 'पार्सल स्वीकार नहीं किया गया', hinglish: 'parcel accept nahi hua', ta: 'பார்சல் ஏற்கப்படவில்லை' },
+  FUTURE_DELIVERY_REQUESTED: { en: 'a later delivery was requested', hi: 'बाद में डिलीवरी के लिए कहा गया था', hinglish: 'baad mein delivery ke liye kaha gaya tha', ta: 'பிறகு டெலிவரி செய்யக் கேட்கப்பட்டது' },
+  COD_NOT_READY: { en: 'the cash was not ready', hi: 'नकद तैयार नहीं था', hinglish: 'cash ready nahi tha', ta: 'பணம் தயாராக இல்லை' },
+};
+
 // Answers about this customer's own parcel. Every fact comes from the NDR and the TMS shipment.
-export function answer(topic: Topic, ndr: Ndr, address: { line1: string; city: string; pincode: string }, lang: Lang): string {
+// Nothing else is available here, so nothing else can leak: no other orders, staff or company data.
+export function answer(topic: Topic, ndr: Ndr, shipment: { address: Ndr['address']; payment_mode: string }, lang: Lang): string {
   const items = ndr.items.map((i) => `${i.name} x${i.qty}`).join(', ') || '-';
+  const { address } = shipment;
   const where = `${address.line1}, ${address.city} ${address.pincode}`;
-  const b = ndr.brand, amt = ndr.cod_amount, awb = ndr.awb;
-  const t: Record<Exclude<Topic, 'other' | 'time'>, Record<Lang, string>> = {
+  const b = ndr.brand, amt = ndr.cod_amount, awb = ndr.awb, name = ndr.customer.name;
+  const last4 = ndr.customer.phone.slice(-4), why = REASON[ndr.reason_code][lang];
+  const days = allowedDates().map((d) => formatDate(d, lang)).join(', ');
+  const online = shipment.payment_mode.toUpperCase().startsWith('PREPAID');
+  const t: Partial<Record<Topic, Record<Lang, string>>> = {
+    name: { en: `The parcel is booked in the name ${name}.`, hi: `पार्सल ${name} के नाम पर है।`, hinglish: `Parcel ${name} ke naam par hai.`, ta: `பார்சல் ${name} என்ற பெயரில் உள்ளது.` },
+    phone: { en: `The phone number on this order ends in ${last4}.`, hi: `इस ऑर्डर का फ़ोन नंबर ${last4} पर ख़त्म होता है।`, hinglish: `Is order ka phone number ${last4} par end hota hai.`, ta: `இந்த ஆர்டரின் தொலைபேசி எண் ${last4} என முடிகிறது.` },
     address: { en: `Delivery address: ${where}.`, hi: `डिलीवरी का पता: ${where}।`, hinglish: `Delivery address: ${where}.`, ta: `டெலிவரி முகவரி: ${where}.` },
     sender: {
       en: `You ordered from ${b}. Dellivery is the company delivering it, and this chat is from Dellivery.`,
       hi: `आपने ${b} से ऑर्डर किया है। डिलीवरी Dellivery कर रही है, और यह चैट Dellivery की है।`,
       hinglish: `Aapne ${b} se order kiya hai. Delivery Dellivery kar rahi hai, aur yeh chat Dellivery ki hai.`,
       ta: `நீங்கள் ${b}-இல் ஆர்டர் செய்தீர்கள். Dellivery நிறுவனம் டெலிவரி செய்கிறது, இந்த சாட் Dellivery-யிலிருந்து.` },
-    amount: { en: `The order amount is Rs ${amt} (cash on delivery).`, hi: `ऑर्डर की राशि Rs ${amt} है (कैश ऑन डिलीवरी)।`, hinglish: `Order amount Rs ${amt} hai (cash on delivery).`, ta: `ஆர்டர் தொகை Rs ${amt} (கேஷ் ஆன் டெலிவரி).` },
+    amount: online
+      ? { en: `The order amount is Rs ${amt}, set to online payment.`, hi: `ऑर्डर की राशि Rs ${amt} है, ऑनलाइन भुगतान के लिए।`, hinglish: `Order amount Rs ${amt} hai, online payment ke liye.`, ta: `ஆர்டர் தொகை Rs ${amt}, ஆன்லைன் பேமெண்ட்.` }
+      : { en: `The amount is Rs ${amt}, to be paid in cash when the parcel arrives.`, hi: `राशि Rs ${amt} है, जो पार्सल मिलने पर नकद देनी है।`, hinglish: `Amount Rs ${amt} hai, parcel milne par cash dena hai.`, ta: `தொகை Rs ${amt}, பார்சல் வரும்போது பணமாகச் செலுத்த வேண்டும்.` },
     items: { en: `Your ${b} parcel has: ${items}.`, hi: `आपके ${b} पार्सल में: ${items}।`, hinglish: `Aapke ${b} parcel mein: ${items}.`, ta: `உங்கள் ${b} பார்சலில்: ${items}.` },
-    tracking: { en: `Your tracking number is ${awb}.`, hi: `आपका tracking number ${awb} है।`, hinglish: `Aapka tracking number ${awb} hai.`, ta: `உங்கள் tracking number ${awb}.` },
+    tracking: {
+      en: `Your Dellivery tracking number is ${awb}. I do not have a separate ${b} order ID.`,
+      hi: `आपका Dellivery tracking number ${awb} है। ${b} का अलग order ID मेरे पास नहीं है।`,
+      hinglish: `Aapka Dellivery tracking number ${awb} hai. ${b} ka alag order ID mere paas nahi hai.`,
+      ta: `உங்கள் Dellivery tracking number ${awb}. ${b}-இன் தனி order ID என்னிடம் இல்லை.` },
+    reason: { en: `The courier reported that ${why}.`, hi: `कूरियर के अनुसार, ${why}।`, hinglish: `Courier ke hisaab se ${why}.`, ta: `கூரியர் தகவலின்படி, ${why}.` },
+    options: {
+      en: `We can deliver on ${days}, in the morning, afternoon or evening.`,
+      hi: `हम ${days} को सुबह, दोपहर या शाम में डिलीवरी कर सकते हैं।`,
+      hinglish: `Hum ${days} ko subah, dopahar ya shaam mein deliver kar sakte hain.`,
+      ta: `${days} ஆகிய நாட்களில் காலை, மதியம் அல்லது மாலை டெலிவரி செய்யலாம்.` },
+    refund: { en: say('noOffer', 'en').trim(), hi: say('noOffer', 'hi').trim(), hinglish: say('noOffer', 'hinglish').trim(), ta: say('noOffer', 'ta').trim() },
+    bot: {
+      en: 'I am an automated assistant from Dellivery. If you want a person, just say so.',
+      hi: 'मैं Dellivery का ऑटोमेटेड असिस्टेंट हूँ। किसी व्यक्ति से बात करनी हो तो बताइए।',
+      hinglish: 'Main Dellivery ka automated assistant hoon. Kisi insaan se baat karni ho toh bataiye.',
+      ta: 'நான் Dellivery-யின் தானியங்கி உதவியாளர். ஒரு நபருடன் பேச வேண்டுமெனில் சொல்லுங்கள்.' },
+    private: {
+      en: 'Sorry, I cannot share that. I can only share details of your own order.',
+      hi: 'माफ़ कीजिए, यह जानकारी नहीं दे सकता। मैं सिर्फ़ आपके अपने ऑर्डर की जानकारी दे सकता हूँ।',
+      hinglish: 'Sorry, yeh share nahi kar sakta. Main sirf aapke apne order ki details de sakta hoon.',
+      ta: 'மன்னிக்கவும், அதைப் பகிர முடியாது. உங்கள் சொந்த ஆர்டர் விவரங்களை மட்டுமே தர முடியும்.' },
     summary: {
       en: `Your ${b} parcel (tracking number ${awb}): ${items}, Rs ${amt}. Address: ${where}.`,
       hi: `आपका ${b} पार्सल (tracking number ${awb}): ${items}, Rs ${amt}। पता: ${where}।`,
       hinglish: `Aapka ${b} parcel (tracking number ${awb}): ${items}, Rs ${amt}. Address: ${where}.`,
       ta: `உங்கள் ${b} பார்சல் (tracking number ${awb}): ${items}, Rs ${amt}. முகவரி: ${where}.` },
   };
-  // "time" is answered by the status line the agent adds after this.
-  return topic === 'time' || topic === 'other' ? '' : t[topic][lang];
+  // "time" is answered by the status line the agent adds; "human" and "other" go to the ops team.
+  return t[topic]?.[lang] ?? '';
 }
 
 // Repeats the choice back before anything is written.
@@ -222,7 +267,7 @@ export function confirmText(a: Action, lang: Lang): string {
     reattempt: { en: `Deliver on ${d}. Is that correct?`, hi: `${d} को डिलीवरी करें। क्या यह सही है?`, hinglish: `${d} ko delivery karein. Sahi hai?`, ta: `${d} அன்று டெலிவரி. சரியா?` },
     address_update: { en: `New address: ${ad}. Is that correct?`, hi: `नया पता: ${ad}। क्या यह सही है?`, hinglish: `Naya address: ${ad}. Sahi hai?`, ta: `புதிய முகவரி: ${ad}. சரியா?` },
     prepaid: { en: 'Switch to online payment and send you a payment link. Is that correct?', hi: 'ऑनलाइन भुगतान पर बदलकर आपको payment link भेजें। क्या यह सही है?', hinglish: 'Online payment pe switch karke payment link bhejein. Sahi hai?', ta: 'ஆன்லைன் பேமெண்ட்டுக்கு மாற்றி payment link அனுப்பலாமா?' },
-    rto: { en: 'Cancel delivery and return the parcel. Is that correct?', hi: 'डिलीवरी रद्द करके पार्सल वापस भेज दें। क्या यह सही है?', hinglish: 'Delivery cancel karke parcel return karein. Sahi hai?', ta: 'டெலிவரியை ரத்து செய்து பார்சலைத் திருப்பி அனுப்பவா?' },
+    rto: { en: 'I can cancel this delivery and return the parcel. Shall I cancel it?', hi: 'मैं यह डिलीवरी रद्द करके पार्सल वापस भेज सकता हूँ। क्या रद्द कर दूँ?', hinglish: 'Main yeh delivery cancel karke parcel return kar sakta hoon. Cancel kar doon?', ta: 'இந்த டெலிவரியை ரத்து செய்து பார்சலைத் திருப்பி அனுப்பலாம். ரத்து செய்யவா?' },
   };
   return t[a.type][lang];
 }

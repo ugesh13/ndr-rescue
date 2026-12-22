@@ -1,6 +1,6 @@
 // The agent: a small state machine. open -> confirming -> resolved (or closed / opted_out / needs_ops).
 import { randomUUID } from 'node:crypto';
-import type { Action, Conversation, Lang, Ndr, Understanding } from './types.ts';
+import type { Action, Conversation, Lang, Ndr, Topic, Understanding } from './types.ts';
 import type { TmsClient } from './tms.ts';
 import { TmsError } from './tms.ts';
 import type { Store } from './store.ts';
@@ -108,18 +108,33 @@ export class Agent {
   }
 
   // Facts come from the TMS; if it is down, fall back to what the NDR said.
-  private async address(c: Conversation) {
+  private async shipmentFacts(c: Conversation) {
     try {
-      return (await this.tmsFor(c.apiKey).getShipment(c.ndr.awb)).address;
+      return await this.tmsFor(c.apiKey).getShipment(c.ndr.awb);
     } catch {
-      return c.ndr.address;
+      return { address: c.ndr.address, payment_mode: c.ndr.payment_mode };
     }
+  }
+
+  // Answers every question in the message. What we cannot answer goes to a human.
+  private async answerAll(c: Conversation, topics: Topic[]): Promise<string> {
+    const fresh = topics.some((t) => t === 'address' || t === 'summary' || t === 'amount');
+    const facts = fresh ? await this.shipmentFacts(c) : { address: c.ndr.address, payment_mode: c.ndr.payment_mode };
+    const parts = topics.map((t) => answer(t, c.ndr, facts, c.lang));
+    if (topics.includes('human')) {
+      this.handOff(c, 'customer asked for a person');
+      parts.push(say('handoff', c.lang));
+    } else if (topics.includes('other')) {
+      this.handOff(c, 'question the agent cannot answer');
+      parts.push(say('noInfo', c.lang));
+    }
+    return parts.map((x) => x.trim()).filter(Boolean).join(' ');
   }
 
   // The question or fact that fits where this conversation is now.
   private nextStep(c: Conversation): string {
-    if (c.done) return statusText(c.done, c.lang);
     if (c.pending) return confirmText(c.pending, c.lang);
+    if (c.done) return statusText(c.done, c.lang);
     return openingQuestion(c.ndr, c.lang);
   }
 
@@ -139,17 +154,20 @@ export class Agent {
     if (u.intent === 'offtopic') return this.reply(c, say('redirect', lang, this.nextStep(c)), out);
     // Questions and greetings change nothing: answer and stay where we are.
     if (u.intent === 'greeting') return this.reply(c, say('sure', lang, this.nextStep(c)), out);
+    if (u.intent === 'thanks') return this.reply(c, say('welcome', lang, c.done ? '' : this.nextStep(c)).trim(), out);
     if (u.intent === 'question') {
-      const topic = u.topic ?? 'other';
-      if (topic === 'other') {
-        this.handOff(c, 'question the agent cannot answer');
-        return this.reply(c, say('noInfo', lang, this.nextStep(c)), out);
-      }
-      const facts = answer(topic, c.ndr, topic === 'address' || topic === 'summary' ? await this.address(c) : c.ndr.address, lang);
-      // "Where will you deliver?" and "who are you?" need only the fact, not a repeat of the question.
-      const next = topic === 'time' || topic === 'summary' || !c.done ? this.nextStep(c) : '';
-      return this.reply(c, `${facts} ${next}`.trim(), out);
+      const topics: Topic[] = u.topics?.length ? u.topics : ['other'];
+      const facts = await this.answerAll(c, topics);
+      // Once something is booked, "who are you?" needs only the fact, not the booking again.
+      const showNext = !c.done || c.pending || topics.includes('time') || topics.includes('summary');
+      return this.reply(c, `${facts} ${showNext && !topics.includes('human') ? this.nextStep(c) : ''}`.trim(), out);
     }
+    // A request that also asks something: answer first, then handle the request below.
+    if (u.topics?.length) {
+      const facts = await this.answerAll(c, u.topics);
+      if (facts) this.reply(c, facts, out);
+    }
+    if (u.intent === 'rto' && c.done?.type === 'rto') return this.reply(c, statusText(c.done, lang), out);
 
     // Changes after something is already saved are allowed, with two exceptions that need a human.
     const isChange = ['schedule', 'address', 'change_address', 'prepaid', 'rto'].includes(u.intent);
