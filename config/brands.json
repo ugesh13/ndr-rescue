@@ -1,4 +1,4 @@
 {
-  "default": { "signature": "", "actions": ["reattempt", "address_update", "prepaid", "rto", "opt_out"] },
+  "default": { "signature": "", "actions": ["reattempt", "address_update", "prepaid", "rto", "opt_out"], "tone": "standard", "languages": ["en", "hi", "hinglish", "ta"] },
   "boAt": { "signature": "Team boAt" }
 }

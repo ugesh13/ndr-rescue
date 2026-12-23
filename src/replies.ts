@@ -2,6 +2,7 @@
 // cannot invent a discount or a refund, and replies cost nothing.
 import type { Action, Lang, Ndr, Reason, Slot, Topic } from './types.ts';
 import { allowedDates } from './dates.ts';
+import type { Tone } from './config.ts';
 
 const SLOT: Record<Lang, Record<Slot, string>> = {
   en: { morning: 'morning', afternoon: 'afternoon', evening: 'evening' },
@@ -201,13 +202,20 @@ const HELLO: Record<Lang, string> = {
   hinglish: 'Namaste {name}, aapke {brand} order (Rs {amt} cash on delivery) ke liye Dellivery se:',
   ta: 'வணக்கம் {name}, உங்கள் {brand} ஆர்டர் (Rs {amt} கேஷ் ஆன் டெலிவரி) பற்றி Dellivery:',
 };
+// Brands with "tone": "formal" in config/brands.json.
+const FORMAL_HELLO: Record<Lang, string> = {
+  en: 'Dear {name}, this is Dellivery for your {brand} order (Rs {amt} cash on delivery):',
+  hi: 'आदरणीय {name}, आपके {brand} ऑर्डर (Rs {amt} कैश ऑन डिलीवरी) के लिए Dellivery से संदेश:',
+  hinglish: 'Aadarniya {name}, aapke {brand} order (Rs {amt} cash on delivery) ke liye Dellivery se:',
+  ta: 'அன்புள்ள {name}, உங்கள் {brand} ஆர்டர் (Rs {amt} கேஷ் ஆன் டெலிவரி) பற்றி Dellivery:',
+};
 const FOOTER: Record<Lang, string> = {
   en: 'Reply STOP to opt out.', hi: 'संदेश बंद करने के लिए STOP लिखें।',
   hinglish: 'Message band karne ke liye STOP likhiye.', ta: 'செய்திகளை நிறுத்த STOP என அனுப்பவும்.',
 };
 
-export function opening(ndr: Ndr, lang: Lang): string {
-  const hello = HELLO[lang].replace('{name}', ndr.customer.name.split(' ')[0]).replace('{brand}', ndr.brand).replace('{amt}', String(ndr.cod_amount));
+export function opening(ndr: Ndr, lang: Lang, tone: Tone = 'standard'): string {
+  const hello = (tone === 'formal' ? FORMAL_HELLO : HELLO)[lang].replace('{name}', ndr.customer.name.split(' ')[0]).replace('{brand}', ndr.brand).replace('{amt}', String(ndr.cod_amount));
   return `${hello} ${openingBody(ndr, lang)} ${FOOTER[lang]}`;
 }
 

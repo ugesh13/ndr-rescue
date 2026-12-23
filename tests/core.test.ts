@@ -10,6 +10,7 @@ import { detectLang, fixTypos, parseMessage } from '../src/parse.ts';
 import { addDays, isSunday, todayIST } from '../src/dates.ts';
 import { pollNewNdrs } from '../src/poll.ts';
 import worker, { type Env } from '../src/worker.ts';
+import brands from '../config/brands.json' with { type: 'json' };
 import type { Action, Ndr } from '../src/types.ts';
 
 console.log = () => {};
@@ -651,3 +652,56 @@ test('the console without the password shows a friendly page, and stays locked',
   const ok = await worker.fetch(new Request('http://app/ops', { headers: { authorization: right } }), env, { waitUntil() {} });
   assert.equal(await ok.text(), 'CONSOLE PAGE');
 });
+
+// ---------- Per-brand tone and languages (config/brands.json) ----------
+// Gives the test brand 'Plum' its own settings for one test, then removes them.
+async function withBrand(settings: object, run: () => Promise<void>) {
+  const all = brands as unknown as Record<string, object>;
+  all.Plum = settings;
+  try { await run(); } finally { delete all.Plum; }
+}
+
+test('a brand with no tone or language settings behaves as before', async () => {
+  const { agent, ndr } = setup('CUSTOMER_NOT_REACHABLE');
+  const { conversation, messages } = await agent.start('k', ndr);
+  assert.match(messages[0], /^नमस्ते Asha, /);
+  assert.equal(conversation.lang, 'hi');
+  assert.match((await agent.handle(conversation.id, 'நாளை'))[0], /[\u0B80-\u0BFF]/);
+});
+
+test('a brand is answered only in its allowed languages, the first one standing in', () =>
+  withBrand({ languages: ['en'] }, async () => {
+    const { agent, ndr, store } = setup('CUSTOMER_NOT_REACHABLE');
+    const { conversation, messages } = await agent.start('k', ndr);
+    assert.match(messages[0], /^Hi Asha, /);
+    for (const text of ['कल शाम', 'kal shaam ko bhejo']) {
+      for (const reply of await agent.handle(conversation.id, text)) assert.doesNotMatch(reply, /[\u0900-\u097F]|bhej|karein/, text);
+    }
+    // Opting out still works in a language the brand does not reply in.
+    const [bye] = await agent.handle(conversation.id, 'बंद करो');
+    assert.equal((await store.get(conversation.id))!.state, 'opted_out');
+    assert.match(bye, /^Done\./);
+  }));
+
+test('a preferred language the brand does not allow gives way to its first language', () =>
+  withBrand({ languages: ['hi', 'en'] }, async () => {
+    const { agent, ndr } = setup('CUSTOMER_NOT_REACHABLE');
+    ndr.customer.preferred_language = 'ta';
+    assert.equal((await agent.start('k', ndr)).conversation.lang, 'hi');
+  }));
+
+test('a formal brand greets formally in all four languages', () =>
+  withBrand({ tone: 'formal' }, async () => {
+    for (const [lang, greeting] of [['en', 'Dear Asha,'], ['hi', 'आदरणीय Asha,'], ['hinglish', 'Aadarniya Asha,'], ['ta', 'அன்புள்ள Asha,']] as const) {
+      const { agent, ndr } = setup('CUSTOMER_NOT_REACHABLE');
+      ndr.customer.preferred_language = lang;
+      const { messages } = await agent.start('k', ndr);
+      assert.ok(messages[0].startsWith(greeting), messages[0]);
+    }
+  }));
+
+test('a mistake in the brand settings falls back to the normal behaviour', () =>
+  withBrand({ tone: 'shouty', languages: ['french'] }, async () => {
+    const { agent, ndr } = setup('CUSTOMER_NOT_REACHABLE');
+    assert.match((await agent.start('k', ndr)).messages[0], /^नमस्ते Asha, /);
+  }));

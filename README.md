@@ -34,6 +34,9 @@ Test: `npm test`. To score the sample conversations, copy `sample_conversations.
 | src/worker.ts | Eval hooks, chat API, ops API, reminders and polling |
 | supabase/schema.sql | Tables, the lock and the shared rate limit |
 
+## Brand settings
+`config/brands.json` holds a `default` entry and, per brand, only what differs. `tone` is `standard` or `formal`; `languages` lists the reply languages allowed (`en`, `hi`, `hinglish`, `ta`), the first one standing in for any other. For example `"Plum": { "tone": "formal", "languages": ["en", "hi"] }`. The reminder delay is set for all brands by `REMINDER_MINUTES` in `wrangler.jsonc`.
+
 ## Known limits
 The 300/300 sample score is for rules tuned on those samples, so hidden conversations will score lower. The TMS webhook has not been tested with a real event; polling covers it. The TMS limit of 30 requests a minute caps how many customers can be contacted at once.
 

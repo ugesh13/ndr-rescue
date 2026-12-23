@@ -8,7 +8,7 @@ import { detectLang, isAddressText, parseAddress, parseMessage } from './parse.t
 import { llmUnderstand } from './llm.ts';
 import { allowedDates, isAllowedDate, isSlotOver, openSlots } from './dates.ts';
 import { confirmText, answer, doneText, formatDate, formatSlot, nudge, opening, openingQuestion, say, statusText } from './replies.ts';
-import { brandConfig, firstLanguage } from './config.ts';
+import { brandConfig, brandLang, firstLanguage } from './config.ts';
 import { log, looksLikeAddress, looksLikeQuestion } from './mask.ts';
 
 const now = () => new Date().toISOString();
@@ -48,7 +48,7 @@ export class Agent {
       }
       const shipment = await this.tmsFor(apiKey, true).getShipment(ndr.awb);
       const c: Conversation = {
-        id: randomUUID(), apiKey, ndr, testRun, lang: firstLanguage(ndr), state: 'open',
+        id: randomUUID(), apiKey, ndr, testRun, lang: brandLang(ndr.brand, firstLanguage(ndr)), state: 'open',
         partial: {}, unclearCount: 0, takeover: false, reminded: false, customerReplied: false,
         messages: [], timeline: [{ at: ndr.attempted_at, type: 'delivery_failed', detail: ndr.reason_code }],
         createdAt: now(), lastActivityAt: now(),
@@ -58,7 +58,7 @@ export class Agent {
         c.state = 'opted_out';
         this.event(c, 'not_contacted', 'customer opted out');
       } else {
-        this.reply(c, opening(ndr, c.lang), out);
+        this.reply(c, opening(ndr, c.lang, brandConfig(ndr.brand).tone), out);
         this.event(c, 'contacted', c.lang);
       }
       await this.store.save(c);
@@ -150,7 +150,7 @@ export class Agent {
   }
 
   private async respond(c: Conversation, text: string, out: string[]): Promise<void> {
-    c.lang = detectLang(text, c.lang);
+    c.lang = brandLang(c.ndr.brand, detectLang(text, c.lang));
     const u = await this.understand(c, text);
     this.event(c, 'understood', u.intent);
     const lang: Lang = c.lang;
