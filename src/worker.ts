@@ -26,7 +26,7 @@ class HttpError extends Error {
 function app(env: Env) {
   if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY) throw new HttpError(503, 'Database is not configured');
   const store = new SupabaseStore(env.SUPABASE_URL, env.SUPABASE_SECRET_KEY);
-  const tmsFor = (apiKey: string) => new TmsClient({ baseUrl: env.TMS_BASE_URL, apiKey, gate: () => store.tmsSlot(apiKey) });
+  const tmsFor = (apiKey: string, newChat = false) => new TmsClient({ baseUrl: env.TMS_BASE_URL, apiKey, gate: () => store.tmsSlot(apiKey, newChat) });
   const agent = new Agent(store, tmsFor);
   return { store, tmsFor, agent };
 }
@@ -59,7 +59,7 @@ function checkOps(req: Request, env: Env): void {
 }
 
 async function startByAwb({ tmsFor, agent }: App, apiKey: string, awb: string, options?: { testRun: boolean }) {
-  const ndr = await tmsFor(apiKey).getNdr(awb);
+  const ndr = await tmsFor(apiKey, true).getNdr(awb);
   if (!ndr) throw new HttpError(404, 'No NDR for that AWB');
   return agent.start(apiKey, ndr, options);
 }
@@ -67,7 +67,7 @@ async function startByAwb({ tmsFor, agent }: App, apiKey: string, awb: string, o
 // The console's "pull" button: contacts NDRs on one page of the open list that have no
 // conversation yet. The timer uses pollNewNdrs (poll.ts) instead.
 async function contactPage({ store, tmsFor, agent }: App, key: string, page: number, limit: number) {
-  const { data } = await tmsFor(key).listNdrPage(page);
+  const { data } = await tmsFor(key, true).listNdrPage(page);
   let started = 0;
   for (const ndr of data) {
     if (started >= limit) break;
@@ -138,7 +138,7 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     const a = app(env);
     const limit = Math.min(Number((await body(req)).limit) || 3, 3);
     // Also tell the TMS where to send new NDRs.
-    ctx.waitUntil(a.tmsFor(key).registerWebhook(url.origin + '/api/webhooks/tms').catch((e) => log('webhook.register_failed', { error: String(e) })));
+    ctx.waitUntil(a.tmsFor(key, true).registerWebhook(url.origin + '/api/webhooks/tms').catch((e) => log('webhook.register_failed', { error: String(e) })));
     return json({ started: await contactPage(a, key, 1, limit) });
   }
   if (post && path === '/api/ops/demo') {

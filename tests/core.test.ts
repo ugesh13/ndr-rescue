@@ -553,3 +553,24 @@ test('the database read for metrics goes past one page of rows', async (t) => {
   assert.match(asked[0], /data->>testRun=eq\.false/);
   assert.match(asked[1], /offset=1000/);
 });
+
+test('new chats use a smaller share of the TMS limit, so replies do not queue behind them', async () => {
+  const asked: number[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => { asked.push(JSON.parse(String(init!.body)).p_max); return json(200, 0); }) as typeof fetch;
+  try {
+    const db = new SupabaseStore('http://db', 'k');
+    await db.tmsSlot('k', true);
+    await db.tmsSlot('k');
+  } finally { globalThis.fetch = real; }
+  assert.deepEqual(asked, [20, 28]);
+
+  const lanes: string[] = [];
+  const fake = { getShipment: async () => shipment, write: async () => 'written' } as unknown as TmsClient;
+  const { ndr } = setup('CUSTOMER_REFUSED');
+  const agent = new Agent(new MemoryStore(), (_key, newChat) => { lanes.push(newChat ? 'new chat' : 'reply'); return fake; });
+  const { conversation } = await agent.start('k', ndr);
+  await agent.handle(conversation.id, 'no');
+  await agent.handle(conversation.id, 'yes');
+  assert.deepEqual(lanes, ['new chat', 'reply']);
+});

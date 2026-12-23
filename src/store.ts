@@ -1,10 +1,16 @@
 // Storage. The live app uses Supabase (Postgres) through its REST API; tests use memory.
 import { createHash } from 'node:crypto';
 import type { Conversation } from './types.ts';
+import { log } from './mask.ts';
 
 export const phoneHash = (phone: string) => createHash('sha256').update(phone.replace(/\D/g, '').slice(-10)).digest('hex');
 // We never store or search by the raw TMS key outside the conversation itself.
 export const tenantOf = (apiKey: string) => createHash('sha256').update(apiKey).digest('hex').slice(0, 24);
+
+// The TMS allows 30 requests a minute. We stop at 28, and new chats stop at 20, so that a
+// customer's reply does not queue behind a batch of new chats.
+const TMS_PER_MINUTE = 28;
+const NEW_CHATS_PER_MINUTE = 20;
 
 export interface Store {
   save(c: Conversation): Promise<void>;
@@ -120,10 +126,12 @@ export class SupabaseStore implements Store {
   }
 
   // Waits until the shared TMS rate limit has room.
-  async tmsSlot(apiKey: string, maxPerMinute = 28): Promise<void> {
+  async tmsSlot(apiKey: string, newChat = false): Promise<void> {
+    const max = newChat ? NEW_CHATS_PER_MINUTE : TMS_PER_MINUTE;
     for (;;) {
-      const wait = await this.call<number>('POST', 'rpc/take_tms_slot', { p_tenant: tenantOf(apiKey), p_max: maxPerMinute });
+      const wait = await this.call<number>('POST', 'rpc/take_tms_slot', { p_tenant: tenantOf(apiKey), p_max: max });
       if (wait <= 0) return;
+      log('tms.queued', { waitMs: wait, newChat });
       await new Promise((r) => setTimeout(r, wait));
     }
   }

@@ -17,9 +17,9 @@ const MAX_WRITES = 3;
 
 export class Agent {
   private store: Store;
-  private tmsFor: (apiKey: string) => TmsClient;
+  private tmsFor: (apiKey: string, newChat?: boolean) => TmsClient;
 
-  constructor(store: Store, tmsFor: (apiKey: string) => TmsClient) {
+  constructor(store: Store, tmsFor: (apiKey: string, newChat?: boolean) => TmsClient) {
     this.store = store; this.tmsFor = tmsFor;
   }
 
@@ -46,7 +46,7 @@ export class Agent {
         const first = existing.messages.find((m) => m.from === 'agent');
         return { conversation: existing, messages: first && !existing.customerReplied ? [first.text] : [] };
       }
-      const shipment = await this.tmsFor(apiKey).getShipment(ndr.awb);
+      const shipment = await this.tmsFor(apiKey, true).getShipment(ndr.awb);
       const c: Conversation = {
         id: randomUUID(), apiKey, ndr, testRun, lang: firstLanguage(ndr), state: 'open',
         partial: {}, unclearCount: 0, takeover: false, reminded: false, customerReplied: false,

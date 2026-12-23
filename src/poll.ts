@@ -4,13 +4,13 @@ import type { Store } from './store.ts';
 import type { Agent } from './agent.ts';
 import type { Ndr } from './types.ts';
 
-export interface PollDeps { store: Store; tmsFor: (apiKey: string) => TmsClient; agent: Agent }
+export interface PollDeps { store: Store; tmsFor: (apiKey: string, newChat?: boolean) => TmsClient; agent: Agent }
 
 // Pages read from the end of the list: enough for 150 new events, and only a few TMS calls.
 const MAX_PAGES_BACK = 3;
 
 export async function pollNewNdrs({ store, tmsFor, agent }: PollDeps, key: string, limit = 2, maxAgeMs = 60 * 60_000) {
-  const tms = tmsFor(key);
+  const tms = tmsFor(key, true);
   // New events are added at the END of the list, so read page 1 for the size, then go backwards.
   const first = await tms.listNdrPage(1);
   const last = Math.max(1, Math.ceil(first.total / first.per_page));
