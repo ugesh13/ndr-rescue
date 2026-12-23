@@ -9,6 +9,7 @@ import { maskPII } from '../src/mask.ts';
 import { detectLang, fixTypos, parseMessage } from '../src/parse.ts';
 import { addDays, isSunday, todayIST } from '../src/dates.ts';
 import { pollNewNdrs } from '../src/poll.ts';
+import worker, { type Env } from '../src/worker.ts';
 import type { Action, Ndr } from '../src/types.ts';
 
 console.log = () => {};
@@ -573,4 +574,15 @@ test('new chats use a smaller share of the TMS limit, so replies do not queue be
   await agent.handle(conversation.id, 'no');
   await agent.handle(conversation.id, 'yes');
   assert.deepEqual(lanes, ['new chat', 'reply']);
+});
+
+test('a body that is not a JSON object gets 400, not 500', async () => {
+  const env = { SUPABASE_URL: 'http://db', SUPABASE_SECRET_KEY: 'k', EVAL_HOOKS: '1' } as unknown as Env;
+  const paths = ['/api/eval/conversations', '/api/eval/conversations/x/messages', '/api/chat/x', '/api/webhooks/tms'];
+  for (const path of paths) {
+    for (const body of ['null', '5', '"hi"', 'true', '[]']) {
+      const res = await worker.fetch(new Request('http://app' + path, { method: 'POST', body }), env, { waitUntil() {} });
+      assert.equal(res.status, 400, `${path} ${body}`);
+    }
+  }
 });

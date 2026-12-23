@@ -35,7 +35,11 @@ type App = ReturnType<typeof app>;
 async function body(req: Request): Promise<Record<string, any>> {
   const raw = await req.text();
   if (raw.length > 20_000) throw new HttpError(413, 'Body too large');
-  try { return raw ? JSON.parse(raw) : {}; } catch { throw new HttpError(400, 'Invalid JSON'); }
+  let data: unknown;
+  try { data = raw ? JSON.parse(raw) : {}; } catch { throw new HttpError(400, 'Invalid JSON'); }
+  // "null", "5" and "[]" are valid JSON too, but every route expects named fields.
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) throw new HttpError(400, 'Body must be a JSON object');
+  return data as Record<string, any>;
 }
 
 const str = (v: unknown, name: string): string => {
