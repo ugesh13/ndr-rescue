@@ -68,6 +68,21 @@ async function startByAwb({ tmsFor, agent }: App, apiKey: string, awb: string, o
   return agent.start(apiKey, ndr, options);
 }
 
+// A made-up failed delivery in the sandbox, and a chat about it.
+async function startDemo(env: Env, { agent }: App, key: string, reason_code: unknown, language: unknown) {
+  const r = await fetch(`${env.TMS_BASE_URL}/v1/sandbox/ndr`, {
+    method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ reason_code, language, customer_name: 'Demo Customer' }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!r.ok) throw new HttpError(502, 'TMS could not create a demo NDR, try again');
+  const ndr = (await r.json()) as Ndr;
+  // The sandbox gives every test NDR the same phone number, so one STOP would silence all
+  // later demos. Give each demo customer a made-up number of their own.
+  ndr.customer.phone = '90000' + String(randomInt(100_000)).padStart(5, '0');
+  return (await agent.start(key, ndr)).conversation;
+}
+
 // The console's "pull" button: contacts NDRs on one page of the open list that have no
 // conversation yet. The timer uses pollNewNdrs (poll.ts) instead.
 async function contactPage({ store, tmsFor, agent }: App, key: string, page: number, limit: number) {
@@ -129,6 +144,16 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     return json({ brand: c.ndr.brand, state: c.state, messages: c.messages });
   }
 
+  // The landing page's "Start a test chat" button. Public, so it takes nothing from the
+  // visitor, returns only the new chat's id, and is limited for everyone together.
+  if (post && path === '/api/demo') {
+    const key = requireKey(env);
+    const a = app(env);
+    if (!(await a.store.publicDemoSlot())) throw new HttpError(429, 'Too many test chats just now');
+    await a.store.tmsSlot(key, true);   // creating the test delivery is a TMS request too
+    return json({ id: (await startDemo(env, a, key, 'CUSTOMER_NOT_REACHABLE', 'en')).id });
+  }
+
   if (path.startsWith('/api/ops/') || path === '/ops') checkOps(req, env);
 
   if (req.method === 'GET' && path === '/api/ops/conversations') {
@@ -148,18 +173,7 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
   if (post && path === '/api/ops/demo') {
     const key = requireKey(env);
     const b = await body(req);
-    const r = await fetch(`${env.TMS_BASE_URL}/v1/sandbox/ndr`, {
-      method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ reason_code: b.reason_code, language: b.language, customer_name: 'Demo Customer' }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!r.ok) throw new HttpError(502, 'TMS could not create a demo NDR, try again');
-    const ndr = (await r.json()) as Ndr;
-    // The sandbox gives every test NDR the same phone number, so one STOP would silence all
-    // later demos. Give each demo customer a made-up number of their own.
-    ndr.customer.phone = '90000' + String(randomInt(100_000)).padStart(5, '0');
-    const started = await app(env).agent.start(key, ndr);
-    return json(view(started.conversation));
+    return json(view(await startDemo(env, app(env), key, b.reason_code, b.language)));
   }
   if (post && (m = path.match(/^\/api\/ops\/conversations\/([\w-]+)\/(takeover|message)$/))) {
     const b = await body(req);

@@ -11,6 +11,8 @@ export const tenantOf = (apiKey: string) => createHash('sha256').update(apiKey).
 // customer's reply does not queue behind a batch of new chats.
 const TMS_PER_MINUTE = 28;
 const NEW_CHATS_PER_MINUTE = 20;
+// The landing page button needs no password, so all visitors together get only a few test chats.
+const PUBLIC_DEMOS_PER_MINUTE = 3;
 
 export interface Store {
   save(c: Conversation): Promise<void>;
@@ -123,6 +125,12 @@ export class SupabaseStore implements Store {
     } finally {
       await this.call('DELETE', `locks?key=eq.${encodeURIComponent(key)}`);
     }
+  }
+
+  // True if one more public test chat may start this minute. It reuses the database's rate
+  // counter under its own name, and refuses instead of waiting.
+  async publicDemoSlot(): Promise<boolean> {
+    return (await this.call<number>('POST', 'rpc/take_tms_slot', { p_tenant: 'public-demo', p_max: PUBLIC_DEMOS_PER_MINUTE })) <= 0;
   }
 
   // Waits until the shared TMS rate limit has room.

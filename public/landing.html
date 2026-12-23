@@ -272,18 +272,22 @@ function showChat(lang) {
 showChat('en');
 $$('[data-lang]').forEach((b) => b.addEventListener('click', () => showChat(b.dataset.lang)));
 
-// ---------- Start a real test chat, the same way the console's "Create test NDR" button does ----------
+// ---------- Start a real test chat. This route needs no password and allows a few a minute ----------
 $$('[data-chat]').forEach((button) => button.addEventListener('click', async () => {
   const note = button.closest('section').querySelector('.note');
   const all = $$('[data-chat]');
   all.forEach((b) => { b.disabled = true; });
   note.textContent = 'Creating a failed delivery in the test system. This takes a few seconds.';
+  let busy = false;
   try {
-    const r = await fetch('/api/ops/demo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason_code: button.dataset.chat, language: 'en' }) });
+    const r = await fetch('/api/demo', { method: 'POST' });
+    busy = r.status === 429;
     if (!r.ok) throw new Error();
     location.href = '/chat?id=' + (await r.json()).id;
   } catch {
-    note.textContent = "The test system didn't answer. Try again, or create a test NDR in the ops console.";
+    note.textContent = busy
+      ? 'Many test chats were just started. Please try again in a minute.'
+      : "The test system didn't answer. Please try again.";
   }
   all.forEach((b) => { b.disabled = false; });
 }));

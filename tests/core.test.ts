@@ -586,3 +586,42 @@ test('a body that is not a JSON object gets 400, not 500', async () => {
     }
   }
 });
+
+test('the public test chat needs no password, is limited for everyone together, and ops stays locked', async (t) => {
+  const used: Record<string, number> = {};
+  const created: any[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    const sent = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (url.endsWith('rpc/take_tms_slot')) {
+      used[sent.p_tenant] ??= 0;
+      if (used[sent.p_tenant] >= sent.p_max) return json(200, 30_000);
+      used[sent.p_tenant]++;
+      return json(200, 0);
+    }
+    if (url.endsWith('rpc/try_lock')) return json(200, true);
+    if (url.startsWith('http://db')) return json(200, []);
+    if (url.endsWith('/v1/sandbox/ndr')) {
+      created.push(sent);
+      return json(200, { ...setup(sent.reason_code).ndr, awb: 'A' + created.length });
+    }
+    return json(200, shipment);
+  });
+  const env = { SUPABASE_URL: 'http://db', SUPABASE_SECRET_KEY: 'k', TMS_BASE_URL: 'http://tms', TMS_API_KEY: 'k', OPS_PASSWORD: 'secret' } as unknown as Env;
+  const call = (path: string, method = 'POST') => worker.fetch(new Request('http://app' + path, { method, body: method === 'POST' ? '{"reason_code":"COD_NOT_READY","language":"ta"}' : undefined }), env, { waitUntil() {} });
+
+  for (let i = 0; i < 3; i++) {
+    const res = await call('/api/demo');
+    assert.equal(res.status, 200);
+    assert.deepEqual(Object.keys(await res.json() as object), ['id'], 'only the chat id goes back to the public');
+  }
+  assert.equal((await call('/api/demo')).status, 429);
+  assert.equal(created.length, 3, 'a refused visitor creates nothing in the TMS');
+  // What a visitor sends is ignored: always the same kind of test delivery.
+  assert.deepEqual(created[0], { reason_code: 'CUSTOMER_NOT_REACHABLE', language: 'en', customer_name: 'Demo Customer' });
+
+  for (const path of ['/api/ops/demo', '/api/ops/pull', '/api/ops/conversations/x/takeover', '/api/ops/conversations/x/message']) {
+    assert.equal((await call(path)).status, 401, path);
+  }
+  assert.equal((await call('/api/ops/conversations', 'GET')).status, 401);
+  assert.equal((await call('/ops', 'GET')).status, 401);
+});
