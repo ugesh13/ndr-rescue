@@ -94,6 +94,10 @@ h2:lang(hi),h2:lang(ta){line-height:1.4;font-size:22px}
 @media(max-width:560px){header>*{flex:1 1 130px;min-width:0}h1{flex-basis:100%}.card{padding:9px 12px 5px}.card b{font-size:32px}.btn{justify-content:center}}
 /* No numbers yet (loading, or the request failed): do not leave an empty strip behind. */
 #cards:empty{display:none}
+/* Says what each set of numbers counts. */
+.counts{margin:0;padding:0 8px;color:var(--soft);font-size:13.5px;line-height:1.35}
+.counts:empty{display:none}
+.top .notice{flex-basis:100%;margin:0;padding:4px 0 0}
 /* Very large numbers or words with no spaces wrap instead of pushing the page sideways. */
 #cards>.card{min-width:0;overflow-wrap:anywhere}
 .need,#detail h2{overflow-wrap:anywhere}
@@ -122,11 +126,13 @@ h2:lang(hi),h2:lang(ta){line-height:1.4;font-size:22px}
   <button class="btn light" id="demo">Create test NDR</button>
   <button class="btn" id="pull">Contact 3 open NDRs</button>
 </header>
+<p class="counts" id="cardsNote"></p>
 <div class="glass" id="cards"></div>
 <div class="work">
   <div class="glass" id="list">
     <div class="filters">
       <div id="tabs" role="group" aria-label="Filter by status"></div>
+      <p class="counts" id="tabsNote"></p>
       <div class="two"><select class="field" id="reason" aria-label="Filter by reason"><option value="">All reasons</option></select><input class="field" id="search" type="search" placeholder="Name, AWB or brand" aria-label="Search"></div>
     </div>
     <div id="rows" aria-busy="true"><div class="ghost"></div><div class="ghost"></div><div class="ghost"></div></div>
@@ -145,7 +151,8 @@ const FROM = { agent: 'Agent', customer: 'Customer', ops: 'Ops team' };
 // Always textContent, never innerHTML: customer messages are untrusted.
 const el = (tag, text, cls) => { const n = document.createElement(tag); if (text != null) n.textContent = text; if (cls) n.className = cls; return n; };
 async function api(path, body) {
-  const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {})
+    .catch(() => { throw new Error('no connection to the server'); });
   const j = await r.json().catch(() => null);      // an error page from the network is not JSON
   if (!r.ok || !j) throw new Error(j?.error || `the server did not answer properly, code ${r.status}`);
   return j;
@@ -160,6 +167,14 @@ function ago(time) {
 }
 
 // ---------- Numbers, tabs and list ----------
+const tabButtons = new Map(), rowButtons = new Map();
+// Makes a button once, then hands back the same one.
+const keep = (map, key, make) => map.get(key) ?? map.set(key, make()).get(key);
+// Changes text only when it is different.
+const put = (node, value) => { if (node.textContent !== String(value)) node.textContent = value; };
+// On a narrow screen the conversation sits below the list, so bring it into view.
+const showConversation = () => { if (matchMedia('(max-width:1000px)').matches) $('detail').scrollIntoView(); };
+
 function render() {
   if (!loaded) return;   // the placeholders stay until the first answer arrives
   const m = data.metrics;
@@ -169,34 +184,48 @@ function render() {
   $('cards').replaceChildren(...[['Contacted', m.contacted], ['Resolved', m.resolved], ['Rescued %', m.rescuedPct], ['Median minutes to resolve', m.medianMinutesToResolve ?? '-'], ['Needs ops', m.needsOps], ['Rs per rescue', m.inrPerRescue ?? '-']]
     .map(([label, v]) => { const c = el('div', null, 'card' + (label === 'Needs ops' && v ? ' alert' : '')); c.append(el('b', v ?? 0), el('span', label)); return c; }));
 
-  $('tabs').replaceChildren(...[['', 'All'], ...Object.entries(STATES)].map(([key, label]) => {
-    const b = el('button', label);
-    b.append(el('i', data.conversations.filter((c) => !key || status(c) === key).length));
+  $('cardsNote').textContent = 'Top numbers: every real customer chat. Test runs by the graders are left out.';
+  $('tabsNote').textContent = `Tab counts: the ${data.conversations.length} latest chats in this list, test runs included.`;
+  for (const [key, label] of [['', 'All'], ...Object.entries(STATES)]) {
+    const b = keep(tabButtons, key, () => {
+      const made = el('button', label);
+      made.append(el('i'));
+      made.dataset.key = 'tab-' + key;
+      made.addEventListener('click', () => { tab = key; render(); });
+      $('tabs').append(made);
+      return made;
+    });
+    put(b.querySelector('i'), data.conversations.filter((c) => !key || status(c) === key).length);
     b.setAttribute('aria-pressed', tab === key);
-    b.dataset.key = 'tab-' + key;
-    b.addEventListener('click', () => { tab = key; render(); });
-    return b;
-  }));
+  }
 
   const q = $('search').value.trim().toLowerCase();
   const list = data.conversations.filter((c) => (!tab || status(c) === tab) && (!$('reason').value || c.ndr.reason_code === $('reason').value)
     && [c.ndr.awb, c.ndr.brand, c.ndr.customer.name].join(' ').toLowerCase().includes(q));
-  $('rows').replaceChildren(...list.map((c) => {
-    const row = el('button', null, 'row');
-    row.setAttribute('aria-current', c.id === selected);
-    row.dataset.key = c.id;
-    const name = el('b', c.ndr.customer.name); name.lang = langOf(c.ndr.customer.name);
-    row.append(name, el('span', STATES[status(c)] + (c.takeover ? ' (human)' : ''), 'pill ' + status(c)),
-      el('span', `${c.ndr.brand}, ${REASONS[c.ndr.reason_code] ?? c.ndr.reason_code}`), el('span', ago(c.lastActivityAt)),
-      el('span', c.ndr.awb), el('span', c.outcome ? OUTCOMES[c.outcome] ?? c.outcome : ''));
-    row.addEventListener('click', () => {
-      selected = c.id; lastDetail = ''; render();
-      // On a narrow screen the conversation sits below the list, so bring it into view.
-      if (matchMedia('(max-width:1000px)').matches) $('detail').scrollIntoView();
+  const nodes = list.map((c) => {
+    const row = keep(rowButtons, c.id, () => {
+      const made = el('button', null, 'row');
+      made.dataset.key = c.id;
+      made.append(el('b'), el('span'), el('span'), el('span'), el('span'), el('span'));
+      made.addEventListener('click', () => {
+        selected = c.id; lastDetail = ''; render();
+        showConversation();
+      });
+      return made;
     });
+    const [name, pill, what, when, awb, outcome] = row.children;
+    put(name, c.ndr.customer.name); name.lang = langOf(c.ndr.customer.name);
+    put(pill, STATES[status(c)] + (c.takeover ? ' (human)' : '')); pill.className = 'pill ' + status(c);
+    put(what, `${c.ndr.brand}, ${REASONS[c.ndr.reason_code] ?? c.ndr.reason_code}`);
+    put(when, ago(c.lastActivityAt));
+    put(awb, c.ndr.awb);
+    put(outcome, c.outcome ? OUTCOMES[c.outcome] ?? c.outcome : '');
+    row.setAttribute('aria-current', c.id === selected);
     return row;
-  }));
-  if (!list.length) $('rows').append(el('p', data.conversations.length ? 'No conversation matches these filters.' : 'No conversations yet. Create a test NDR to start one.', 'empty'));
+  });
+  if (!list.length) nodes.push(el('p', data.conversations.length ? 'No conversation matches these filters.' : 'No conversations yet. Create a test NDR to start one.', 'empty'));
+  nodes.forEach((node, i) => { if ($('rows').children[i] !== node) $('rows').insertBefore(node, $('rows').children[i] ?? null); });
+  while ($('rows').children.length > nodes.length) $('rows').lastElementChild.remove();
   if (focused) document.querySelector(`[data-key="${focused}"]`)?.focus({ preventScroll: true });
   detail();
 }
@@ -216,7 +245,7 @@ function detail() {
   const heading = el('h2', c.ndr.customer.name); heading.lang = langOf(c.ndr.customer.name);
   who.append(heading, el('span', `${c.ndr.awb}, ${c.ndr.brand}, phone ${c.ndr.customer.phone}`));
   const link = el('a', 'Open customer chat', 'btn light'); link.href = '/chat?id=' + c.id; link.target = '_blank';
-  const take = el('button', c.takeover ? 'Hand back to agent' : 'Take over', 'btn');
+  const take = el('button', c.takeover ? 'Hand back to agent' : 'Take over', 'btn take');
   take.addEventListener('click', () => act('takeover', { on: !c.takeover }));
   const back = el('button', 'Back to the list', 'btn light back');
   back.addEventListener('click', () => $('list').scrollIntoView());
@@ -235,7 +264,7 @@ function detail() {
     form.dataset.id = c.id;
     input.value = draft?.text ?? '';
     input.placeholder = 'Reply as ops'; input.setAttribute('aria-label', 'Reply as ops');
-    form.append(input, el('button', 'Send', 'btn'));
+    form.append(input, el('button', 'Send', 'btn send'));
     form.addEventListener('submit', (e) => { e.preventDefault(); if (input.value.trim()) act('message', { text: input.value }); });
     nodes.push(form);
   }
@@ -243,25 +272,49 @@ function detail() {
   talk.scrollTop = talk.scrollHeight;
   const box = $('detail').querySelector('form.reply input');
   if (box && draft?.typing) { box.focus({ preventScroll: true }); box.setSelectionRange(draft.cursor, draft.cursor); }
+  showWork();
 }
 
 // ---------- Talking to the server ----------
-let acting = false;
+let busy = null, problem = null, statusTimer;
+// A message at the top that goes away by itself.
+function say(text) {
+  $('status').textContent = text;
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { if (!loadFailed) $('status').textContent = ''; }, 10000);
+}
+// Puts "working" or "that failed" on the open conversation, also after it is redrawn.
+function showWork() {
+  $('detail').querySelector('.notice')?.remove();
+  if (busy?.id === selected) {
+    for (const b of $('detail').querySelectorAll('button:not(.back)')) b.disabled = true;   // no double sends
+    const pressed = $('detail').querySelector('.' + busy.button);
+    if (pressed) pressed.textContent = busy.button === 'send' ? 'Sending…' : 'Working…';
+  }
+  if (problem?.id === selected) $('detail').querySelector('.top')?.append(el('p', problem.text, 'notice empty problem'));
+}
 async function act(action, body) {
-  if (acting) return;      // a redraw can bring back an enabled button while the last press is still working
-  acting = true;
+  if (busy) return;
   const id = selected;
-  const buttons = [...$('detail').querySelectorAll('button:not(.back)')];
-  buttons.forEach((b) => { b.disabled = true; });   // no double sends while it is working
+  busy = { id, button: action === 'takeover' ? 'take' : 'send' };
+  problem = null;
+  say('Working…');
+  showWork();
   try {
     await api(`/api/ops/conversations/${id}/${action}`, body);
     // Sent: empty the reply box.
     const box = $('detail').querySelector(`form.reply[data-id="${id}"] input`);
     if (action === 'message' && box?.value === body.text) box.value = '';
-    lastDetail = ''; await load();
+    await load();
+    say('Done');
+  } catch (e) {
+    const mine = problem = { id, text: `${action === 'takeover' ? 'That did not work' : 'Your reply was not sent'}: ${e.message}. Please try again.` };
+    say(mine.text);
+    setTimeout(() => { if (problem === mine) { problem = null; showWork(); } }, 10000);
   }
-  catch (e) { $('status').textContent = e.message; buttons.forEach((b) => { b.disabled = false; }); }
-  acting = false;
+  busy = null;
+  lastDetail = '';
+  detail();       // draws the normal buttons again; a half-typed reply is kept
 }
 async function load() {
   try {
@@ -277,10 +330,15 @@ async function load() {
   }
 }
 async function run(button, path, body) {
-  button.disabled = true; $('status').textContent = 'Working, the TMS is slow…';
-  try { const r = await api(path, body); if (r.id) selected = r.id; $('status').textContent = 'Done'; }
-  catch (e) { $('status').textContent = e.message; }
-  button.disabled = false; load();
+  button.disabled = true; say('Working, the TMS is slow…');
+  try {
+    const r = await api(path, body);
+    if (r.id) { selected = r.id; lastDetail = ''; }
+    await load();
+    say(r.started === undefined ? 'Done' : `Done: contacted ${r.started}`);
+    if (r.id) showConversation();
+  } catch (e) { say(`That did not work: ${e.message}. Please try again.`); }
+  button.disabled = false;
 }
 for (const [code, label] of Object.entries(REASONS)) for (const id of ['reason', 'demoReason']) $(id).append(new Option(label, code));
 $('pull').addEventListener('click', (e) => run(e.target, '/api/ops/pull', { limit: 3 }));

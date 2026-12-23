@@ -91,6 +91,7 @@ header a.go:hover{background:var(--route);color:var(--ink)}
 .chat{display:flex;flex-direction:column;justify-content:flex-end;gap:9px;min-height:480px;padding:26px;color:var(--ink)}
 .chat p{max-width:86%;align-self:flex-start;padding:11px 16px;border-radius:20px 20px 20px 5px;background:rgba(255,255,255,.92);font-size:17px;line-height:1.45;transition:transform .2s var(--spring)}
 .chat p.me{align-self:flex-end;border-radius:20px 20px 5px 20px;background:#ffcdb8}
+button[data-chat]:disabled{opacity:.6;cursor:progress}
 @media(hover:hover){.chat p:hover{transform:translateY(-2px) scale(1.012)}}
 /* Hindi and Tamil need taller lines than English. */
 .chat:lang(hi) p,.chat:lang(ta) p{line-height:1.7}
@@ -283,9 +284,10 @@ $$('[data-chat]').forEach((button) => button.addEventListener('click', async () 
   const all = $$('[data-chat]');
   all.forEach((b) => { b.disabled = true; });
   note.textContent = 'Creating a failed delivery in the test system. This takes a few seconds.';
+  note.scrollIntoView({ block: 'nearest' });      // on a phone the note can be below the screen
   let busy = false;
   try {
-    const r = await fetch('/api/demo', { method: 'POST' });
+    const r = await fetch('/api/demo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason_code: button.dataset.chat }) });
     busy = r.status === 429;
     if (!r.ok) throw new Error();
     location.href = '/chat?id=' + (await r.json()).id;

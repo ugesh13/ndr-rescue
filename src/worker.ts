@@ -49,6 +49,21 @@ const str = (v: unknown, name: string): string => {
 const json = (data: unknown, status = 200) => Response.json(data, { status });
 const texts = (messages: string[]) => ({ messages: messages.map((text) => ({ text })) });
 
+// The reasons the landing page may ask for. Anything else becomes the first one.
+const DEMO_REASONS = ['CUSTOMER_NOT_REACHABLE', 'ADDRESS_ISSUE', 'FUTURE_DELIVERY_REQUESTED', 'CUSTOMER_REFUSED', 'COD_NOT_READY'];
+
+// What someone without the password sees at /ops after closing the browser's password box.
+// The lock is unchanged: this page holds nothing from the console.
+const LOCKED_PAGE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ops console: password needed</title>
+<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#e4edf2;color:#101c26;font:18px/1.5 system-ui,sans-serif">
+<main style="max-width:420px;margin:20px;padding:28px;background:#fff;border-radius:24px">
+<h1 style="margin:0 0 8px;font-size:26px;line-height:1.2">The ops console needs a password</h1>
+<p>It is for the delivery company's team, because it shows customer chats. The customer side needs no password.</p>
+<p><a href="/ops" style="display:block;padding:13px;border-radius:24px;background:#101c26;color:#fff;text-align:center;text-decoration:none">Enter the password</a></p>
+<p><a href="/" style="display:block;padding:13px;border-radius:24px;background:#ff5a1f;color:#101c26;text-align:center;text-decoration:none">Back to the home page and try a test chat</a></p>
+</main></body></html>`;
+
 // What the browser is allowed to see: no API key, phone masked.
 const view = (c: Conversation) => {
   const { apiKey, ndr, ...rest } = c;
@@ -144,14 +159,16 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     return json({ brand: c.ndr.brand, state: c.state, messages: c.messages });
   }
 
-  // The landing page's "Start a test chat" button. Public, so it takes nothing from the
-  // visitor, returns only the new chat's id, and is limited for everyone together.
+  // The landing page's "Start a test chat" buttons. Public, so the visitor can only pick one of
+  // the known reasons. It returns only the new chat's id, and is limited for everyone together.
   if (post && path === '/api/demo') {
     const key = requireKey(env);
     const a = app(env);
     if (!(await a.store.publicDemoSlot())) throw new HttpError(429, 'Too many test chats just now');
     await a.store.tmsSlot(key, true);   // creating the test delivery is a TMS request too
-    return json({ id: (await startDemo(env, a, key, 'CUSTOMER_NOT_REACHABLE', 'en')).id });
+    const asked = (await body(req).catch(() => ({} as Record<string, unknown>))).reason_code;
+    const reason = DEMO_REASONS.find((r) => r === asked) ?? DEMO_REASONS[0];
+    return json({ id: (await startDemo(env, a, key, reason, 'en')).id });
   }
 
   if (path.startsWith('/api/ops/') || path === '/ops') checkOps(req, env);
@@ -199,7 +216,9 @@ export default {
         : e.message === 'NOT_FOUND' ? 404 : e.message === 'OPTED_OUT' ? 409 : e.message === 'BUSY' ? 503
         : e instanceof TmsError ? (e.status === 401 || e.status === 404 ? e.status : 502) : 500;
       log('http.error', { path: new URL(req.url).pathname, status, error: String(e) });
-      const res = json({ error: status === 500 ? 'Internal error' : e.message }, status);
+      const res = status === 401 && new URL(req.url).pathname === '/ops'
+        ? new Response(LOCKED_PAGE, { status, headers: { 'content-type': 'text/html; charset=utf-8' } })
+        : json({ error: status === 500 ? 'Internal error' : e.message }, status);
       if (status === 401 && e instanceof HttpError) res.headers.set('www-authenticate', 'Basic realm="ops"');
       return res;
     }

@@ -616,12 +616,38 @@ test('the public test chat needs no password, is limited for everyone together, 
   }
   assert.equal((await call('/api/demo')).status, 429);
   assert.equal(created.length, 3, 'a refused visitor creates nothing in the TMS');
-  // What a visitor sends is ignored: always the same kind of test delivery.
-  assert.deepEqual(created[0], { reason_code: 'CUSTOMER_NOT_REACHABLE', language: 'en', customer_name: 'Demo Customer' });
+  // A visitor chooses only one of the five known reasons. Language and name are fixed.
+  assert.deepEqual(created[0], { reason_code: 'COD_NOT_READY', language: 'en', customer_name: 'Demo Customer' });
+  for (const sent of [undefined, '{"reason_code":"ANYTHING"}', '{"reason_code":["ADDRESS_ISSUE"]}', 'not json']) {
+    used['public-demo'] = 0;
+    assert.equal((await worker.fetch(new Request('http://app/api/demo', { method: 'POST', body: sent }), env, { waitUntil() {} })).status, 200, String(sent));
+    assert.equal(created.at(-1).reason_code, 'CUSTOMER_NOT_REACHABLE', String(sent));
+  }
 
   for (const path of ['/api/ops/demo', '/api/ops/pull', '/api/ops/conversations/x/takeover', '/api/ops/conversations/x/message']) {
     assert.equal((await call(path)).status, 401, path);
   }
   assert.equal((await call('/api/ops/conversations', 'GET')).status, 401);
   assert.equal((await call('/ops', 'GET')).status, 401);
+});
+
+test('the console without the password shows a friendly page, and stays locked', async () => {
+  const env = { OPS_PASSWORD: 'secret', ASSETS: { fetch: async () => new Response('CONSOLE PAGE') } } as unknown as Env;
+  const wrong = 'Basic ' + Buffer.from('ops:wrong').toString('base64');
+  for (const headers of [{}, { authorization: wrong }] as Record<string, string>[]) {
+    const res = await worker.fetch(new Request('http://app/ops', { headers }), env, { waitUntil() {} });
+    assert.equal(res.status, 401);
+    assert.equal(res.headers.get('www-authenticate'), 'Basic realm="ops"', 'the browser still asks for the password');
+    assert.match(res.headers.get('content-type')!, /text\/html/);
+    const page = await res.text();
+    assert.match(page, /needs a password/);
+    assert.match(page, /href="\/"/);
+    assert.doesNotMatch(page, /CONSOLE PAGE|secret/);
+  }
+  const api = await worker.fetch(new Request('http://app/api/ops/conversations'), env, { waitUntil() {} });
+  assert.equal(api.status, 401);
+  assert.deepEqual(await api.json(), { error: 'Login required' });
+  const right = 'Basic ' + Buffer.from('ops:secret').toString('base64');
+  const ok = await worker.fetch(new Request('http://app/ops', { headers: { authorization: right } }), env, { waitUntil() {} });
+  assert.equal(await ok.text(), 'CONSOLE PAGE');
 });

@@ -1,6 +1,6 @@
 # How the landing page works
 
-`/` is the landing page (`public/landing.html`) and the ops console is at `/ops`. If `OPS_PASSWORD` is set, only the console and its API (`/api/ops/...`) ask for it.
+`/` is the landing page (`public/landing.html`) and the ops console is at `/ops`. If `OPS_PASSWORD` is set, only the console and its API (`/api/ops/...`) ask for it. Someone who closes the password box at `/ops` sees a short page that explains why, still with status 401.
 
 ## The idea
 A courier's work happens on a street map, so the page sits on one. The orange line is the delivery route. The first thing a visitor sees is a real recording of the chat booking a delivery, next to two buttons: start a test chat, or open the ops console.
@@ -18,7 +18,7 @@ They come from the map: pale land `#e4edf2`, river blue `#93c7e4`, dark ink `#10
 | Five reasons | Each block's width is its count (`flex: 757`, `flex: 462` and so on), so the row is also a chart. Hovering makes a block wider |
 | Languages | `showChat` swaps the example chat. Two tiny fonts hold only the letters of the big Hindi and Tamil words |
 | Console picture | A screenshot of the real console filled with made-up customers |
-| Test chat buttons | They call `/api/demo`, which needs no password. It always makes an English "not reachable" test delivery and returns only the chat id. All visitors together get 3 a minute, so the TMS limit stays free for real replies |
+| Test chat buttons | They call `/api/demo`, which needs no password. It makes an English test delivery for one of the five reasons and returns only the chat id. All visitors together get 3 a minute, so the TMS limit stays free for real replies |
 
 ## Questions you may be asked
 - **Is the recording real?** Yes. It was recorded on 22 Dec 2026 against the live system with a test delivery, at normal speed. The typing was done by a script. If the chat changes, record it again.
