@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#e4edf2">
 <title>Dellivery NDR Rescue</title>
 <meta name="description" content="Messages customers after a failed delivery, agrees a new day or address, and updates the courier's system.">
 <!-- How this page works is explained in docs/landing-page.md -->
@@ -90,7 +91,10 @@ header a.go:hover{background:var(--route);color:var(--ink)}
 .chat{display:flex;flex-direction:column;justify-content:flex-end;gap:9px;min-height:480px;padding:26px;color:var(--ink)}
 .chat p{max-width:86%;align-self:flex-start;padding:11px 16px;border-radius:20px 20px 20px 5px;background:rgba(255,255,255,.92);font-size:17px;line-height:1.45;transition:transform .2s var(--spring)}
 .chat p.me{align-self:flex-end;border-radius:20px 20px 5px 20px;background:#ffcdb8}
-.chat p:hover{transform:translateY(-2px) scale(1.012)}
+@media(hover:hover){.chat p:hover{transform:translateY(-2px) scale(1.012)}}
+/* Hindi and Tamil need taller lines than English. */
+.chat:lang(hi) p,.chat:lang(ta) p{line-height:1.7}
+.words button:lang(hi),.words button:lang(ta){line-height:1.45}
 
 /* ---------- The ops console ---------- */
 .ops{padding:120px 0}
@@ -122,6 +126,7 @@ footer{padding:22px max(20px,50% - 620px);font-size:16px;color:var(--soft)}
   .actions{margin-top:20px;gap:10px}
   .btn{padding:13px 21px}
   .phone{width:282px}
+  .actions .btn{flex:1 1 220px;text-align:center}
   /* On a phone the page order is: words, recording, then what is happening in it. */
   .intro{display:contents}
   .words-top{order:1}.phone{order:2}.parts{order:3;grid-template-columns:1fr;margin:0}

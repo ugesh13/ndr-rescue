@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Delivery chat</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"><meta name="theme-color" content="#d3dde3"><title>Delivery chat</title>
 <!-- How this page works is explained in docs/chat-page.md -->
 <style>
 /* ---------- Colours ---------- */
@@ -31,10 +31,10 @@ header,form,.m,#typing,#jump{
 
 /* ---------- Layout: header and message box float above the scrolling chat ---------- */
 header,form{position:fixed;z-index:2;left:50%;transform:translateX(-50%);width:min(760px,100% - 20px)}
-header{top:10px;border-radius:18px;padding:10px 18px}
+header{top:max(10px,env(safe-area-inset-top));border-radius:18px;padding:10px 18px}
 h1{margin:0;font-size:17px;line-height:1.35}
 #status{font-size:13px;color:var(--ink-soft)}
-#log{height:100%;overflow-y:auto;padding:88px max(14px,50% - 372px) 92px;display:flex;flex-direction:column;gap:4px}
+#log{height:100%;overflow-y:auto;overscroll-behavior:contain;padding:calc(88px + env(safe-area-inset-top)) max(14px,50% - 372px) calc(92px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:4px}
 #log>:first-child{margin-top:auto}     /* a short chat sits at the bottom, like WhatsApp */
 
 /* ---------- Message bubbles ---------- */
@@ -49,6 +49,16 @@ h1{margin:0;font-size:17px;line-height:1.35}
 .m.customer{align-self:flex-end;background:var(--glass-mine);border-bottom-right-radius:5px;transform-origin:100% 100%}
 .m.customer+.m:not(.customer),.m:not(.customer)+.m.customer{margin-top:8px}
 .meta{float:right;display:flex;align-items:center;gap:4px;margin:7px -3px 0 12px;font-size:11.5px;line-height:16px;color:var(--ink-soft)}
+
+/* Hindi and Tamil letters are taller and have marks above and below, so they get more room. */
+.m:lang(hi),.m:lang(ta){line-height:1.65;font-size:17px}
+@media(max-width:560px){.m{max-width:88%}}
+
+/* Grey placeholder bubbles while the chat is loading, and a line when there is nothing to show. */
+.ghost{flex:none;width:72%;height:64px;margin-top:8px;border-radius:18px 18px 18px 5px;background:var(--glass);animation:fade 1.2s ease-in-out infinite alternate}
+.ghost:nth-child(2){align-self:flex-end;width:40%;height:40px}
+@keyframes fade{to{opacity:.45}}
+.note{align-self:center;margin:0 0 8px;padding:8px 16px;border-radius:16px;background:var(--glass);color:var(--ink-soft);text-align:center}
 
 /* A new message grows out of its own corner. Old messages do not animate. */
 .m.new{animation:pop .32s var(--spring)}
@@ -95,6 +105,8 @@ form:has(:disabled){opacity:.6}
 #send:disabled{cursor:not-allowed}
 #jump{position:fixed;z-index:2;left:50%;bottom:82px;transform:translateX(-50%);padding:8px 16px;border-radius:20px;font:inherit;font-size:14px;font-weight:600;color:var(--accent);cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+@media(pointer:coarse){.retry{min-height:44px}#jump{min-height:44px}}
 
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style></head><body>
@@ -102,10 +114,10 @@ form:has(:disabled){opacity:.6}
 <div id="map" aria-hidden="true"></div>
 
 <header><h1 id="title">Delivery chat</h1><div id="status" role="status">Opening your chat…</div></header>
-<main id="log" aria-live="polite"><div id="typing" hidden aria-hidden="true"><i></i><i></i><i></i></div></main>
+<main id="log" aria-live="polite" aria-busy="true"><div class="ghost"></div><div class="ghost"></div><div class="ghost"></div><div id="typing" hidden aria-hidden="true"><i></i><i></i><i></i></div></main>
 <button id="jump" type="button" hidden>New message below</button>
 <form id="form">
-  <input id="text" placeholder="Type a message" autocomplete="off" maxlength="1000" aria-label="Message">
+  <input id="text" placeholder="Type a message" autocomplete="off" enterkeyhint="send" maxlength="1000" aria-label="Message">
   <button id="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M3 20.5V14l9-2-9-2V3.5L22 12z"/></svg></button>
 </form>
 
@@ -130,9 +142,27 @@ let stopped = false;   // true after the customer said STOP
 
 // ---------- Drawing ----------
 
+// Says which language a message is written in, so the browser picks the right font and spacing.
+const langOf = (text) => /[\u0900-\u097F]/.test(text) ? 'hi' : /[\u0B80-\u0BFF]/.test(text) ? 'ta' : 'en';
+
+// Takes away the loading bubbles and any note.
+function clearPlaceholders() {
+  for (const node of $('log').querySelectorAll('.ghost,.note')) node.remove();
+  $('log').removeAttribute('aria-busy');
+}
+
+function showNote(text) {
+  clearPlaceholders();
+  const note = document.createElement('p');
+  note.className = 'note';
+  note.textContent = text;
+  $('log').prepend(note);
+}
+
 function makeBubble(message) {
   const bubble = document.createElement('div');
   bubble.className = 'm ' + message.from + (opened ? ' new' : '');
+  bubble.lang = langOf(message.text);
   const meta = document.createElement('span');
   meta.className = 'meta';
   meta.append(new Date(message.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
@@ -159,6 +189,7 @@ function setStatus(message, status) {
 // Puts every bubble in order. Bubbles already on the page are left alone, so nothing flickers.
 function draw() {
   const log = $('log');
+  clearPlaceholders();
   const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
   const all = [...saved, ...waiting];
   const lastReply = saved.findLastIndex((m) => m.from !== 'customer');
@@ -200,7 +231,7 @@ function scrollDown() {
 async function load() {
   if (sending) return;
   const r = await fetch(url);
-  if (r.status === 404) { $('status').textContent = 'This chat link is not valid.'; lockInput('Ask for a new link'); return; }
+  if (r.status === 404) { $('status').textContent = 'This chat link is not valid.'; showNote('This chat link is not valid. Please ask for a new one.'); lockInput('Ask for a new link'); return; }
   if (!r.ok) throw new Error('Server error ' + r.status);
   const data = await r.json();
   // Messages are only ever added. A shorter list is an old answer that arrived late: ignore it.
@@ -218,6 +249,7 @@ async function load() {
     lockInput('You asked us to stop messages');
   }
   if (changed) draw(); else showStatus();
+  if (!saved.length && !waiting.length) showNote('No messages yet.');
   opened = true;
 }
 
