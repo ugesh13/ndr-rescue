@@ -85,7 +85,7 @@ const QUESTIONS: [Topic, RegExp][] = [
   ['reason', /\bwhy\b.*\b(not|n'?t|fail(ed)?|delay(ed)?|late)\b|\bwhy\b.*\b(didn|wasn|hasn|haven|couldn)|\bwhat (happened|went wrong)\b|\bk(y|i)(u|o)n?\b.*\bnah?i\b|\bk(y|i)(u|o)n? (late|fail|delay)|क्यों (नहीं|फेल|देर)|(नहीं|देर).*क्यों|ஏன்/i],
   ['hour', /\bexact(ly)? (time|hour|when)\b|\b(what|which) time exactly\b|\b(what|which) hour\b|\bkitne baje\b|कितने बजे|எத்தனை மணி/i],
   ['options', /\b(which|what) (days|dates|slots|times?|timings?) (are|is|can|do|will)\b|\bavailable (days|dates|slots|times)\b|\bkaun ?se? (din|slot|time)\b|\bkis din\b|(कौन|किन).{0,4}(दिन|दिनों|समय)|எந்த (நாட்கள்|நாட்களில்|நாளில்|நேரங்கள்)/i],
-  ['time', /\bwhen (will|is|are|can)\b|\bwhat (time|date|day)\b|\bdelivery (date|status)\b|\bstatus\b|\bwhere('?s| is) (my|the)\b(?!.*\baddress)|\bkab (tak )?(aayega|ayega|aayegi|milega|milegi|hogi|aaoge|deliver)\b|\bkahan (hai|pahuncha)\b|कब|कहाँ है|कहां है|எப்போது|எங்கே (உள்ளது|இருக்கிறது)|பார்சல் எங்கே/i],
+  ['time', /\bwhen (will|is|are|can)\b|\bwhat (time|date|day)\b|\bdelivery (date|status)\b|\bstatus\b|\bwhere('?s| is) (my|the)\b(?!.*\baddress)|\bwhere('?s| is) (it|(this )?(parcel|order|package|delivery|shipment))\b|\bkab (tak )?(aayega|ayega|aayegi|milega|milegi|hogi|aaoge|deliver)\b|\b(kahan|kaha|kidhar) (hai|h|pahuncha)\b|कब|(कहाँ|कहां|किधर) है|எப்போது|எப்ப(?!டி|வும்)|எங்கே? (உள்ளது|இருக்)|பார்சல் எங்கே?(?![\u0B80-\u0BFF])/i],
   ['summary', /\bdetails?\b|\babout my (parcel|order)\b|विवरण|जानकारी|डिटेल|விவரம்|விவரங்கள்/i],
 ];
 
@@ -153,10 +153,21 @@ export function parseDate(text: string, today = todayIST()): string | undefined 
     return addDays(today, ahead);
   }
   // "24th", "24 Dec", "24 tarikh". "2nd floor" or "5th cross" is an address, not a date.
+  // "26/12", day first as in India.
+  const numeric = t.match(/(?<![\d/])(\d{1,2})\/(\d{1,2})(?:\/(?:\d{4}|\d{2}))?(?![\d/])/);
+  if (numeric) {
+    const wanted = `${numeric[2].padStart(2, '0')}-${numeric[1].padStart(2, '0')}`;
+    for (let n = 0; n <= 40; n++) if (addDays(today, n).slice(5) === wanted) return addDays(today, n);
+  }
   const m = t.match(/(?<![\d/])(\d{1,2})(?:st|nd|rd|th)\b(?!\s*(?:floor|main|cross|stage|phase|block|sector|lane|street))|(?<![\d/])(\d{1,2})\s*(?=dec|jan|tarikh|tareekh|तारीख|தேதி)/);
   if (m) {
     const wanted = Number(m[1] ?? m[2]);
-    for (let n = 0; n <= 40; n++) if (Number(addDays(today, n).slice(8)) === wanted) return addDays(today, n);
+    // "26 jan" must not become 26 December.
+    const month = t.slice(m.index! + m[0].length).match(/^\s*(?:of\s+)?(dec|jan)/)?.[1];
+    for (let n = 0; n <= 40; n++) {
+      const date = addDays(today, n);
+      if (Number(date.slice(8)) === wanted && (!month || date.slice(5, 7) === (month === 'dec' ? '12' : '01'))) return date;
+    }
   }
   return undefined;
 }
@@ -172,6 +183,9 @@ export function parseSlot(text: string): Slot | undefined {
 const PIN_WORD = '(?:pin\\s*code|pincode|pin|पिनकोड|பின்கோடு)';
 const LANDMARK_AFTER = /(?:\bnear|\blandmark|\bopposite|\bopp\.?|\bbehind|\bnext to)\s*[:\-]?\s*([^,.।]+)/i;
 const LANDMARK_BEFORE = /,\s*([^,.।]+?)\s*(?:के पास|के सामने|\bke paas\b|\bke pass\b|\bke saamne\b|அருகில்|பக்கத்தில்)/i;
+
+// "26, evening" or "26/12 evening please" is a day and a time, not house number 26.
+const ONLY_A_TIME = /^\d{1,2}(?:\/\d{1,2}(?:\/\d{2,4})?)?[\s,]*(?:(?:in the|on|morning|afternoon|evening|night|subah|dopahar|shaam|sham|please|pls|slot|time|ko|mein|me|सुबह|दोपहर|शाम|को|में|காலை|மதியம்|மாலை)[\s,.!।]*)*$/i;
 
 export function parseAddress(text: string): Pick<Understanding, 'line1' | 'landmark' | 'pincode' | 'badPincode'> {
   const out: Pick<Understanding, 'line1' | 'landmark' | 'pincode' | 'badPincode'> = {};
@@ -192,7 +206,7 @@ export function parseAddress(text: string): Pick<Understanding, 'line1' | 'landm
     if (cut > 0) rest = rest.slice(0, cut);
     if (out.landmark && rest.includes(out.landmark)) rest = rest.slice(0, rest.indexOf(out.landmark));
     rest = rest.replace(/[\s,.;।-]+$/, '').trim();
-    if (rest.length >= 6) out.line1 = rest;
+    if (rest.length >= 6 && !ONLY_A_TIME.test(rest)) out.line1 = rest;
   }
   return out;
 }

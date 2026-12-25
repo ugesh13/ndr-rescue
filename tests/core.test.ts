@@ -705,3 +705,144 @@ test('a mistake in the brand settings falls back to the normal behaviour', () =>
     const { agent, ndr } = setup('CUSTOMER_NOT_REACHABLE');
     assert.match((await agent.start('k', ndr)).messages[0], /^नमस्ते Asha, /);
   }));
+
+// ---------- "Where is my parcel?" before a delivery day is booked ----------
+const WHERE = { en: 'where is my parcel?', hi: 'मेरा पार्सल कहाँ है?', hinglish: 'mera parcel kahan hai?', ta: 'என் பார்சல் எங்கே?' } as const;
+const NOT_BOOKED = { en: /not yet rescheduled/, hi: /अभी दोबारा तय नहीं हुई/, hinglish: /abhi reschedule nahi hui/, ta: /இன்னும் மறுபடி திட்டமிடப்படவில்லை/ };
+const ASK_DAY = { en: /Which day and time/, hi: /किस दिन और किस समय/, hinglish: /Kis din aur kis time/, ta: /எந்த நாள், எந்த நேரம்/ };
+const ASK_ADDRESS = { en: /full address/, hi: /पूरा पता भेजें/, hinglish: /poora address bhejiye/, ta: /முழு முகவரியை அனுப்புங்கள்/ };
+const WHY = {
+  CUSTOMER_NOT_REACHABLE: { en: /could not reach you/, hi: /संपर्क नहीं हो पाया/, hinglish: /contact nahi ho paaya/, ta: /தொடர்பு கொள்ள முடியவில்லை/ },
+  ADDRESS_ISSUE: { en: /could not find the address/, hi: /पता नहीं मिला/, hinglish: /address nahi mila/, ta: /முகவரியைக் கண்டுபிடிக்க முடியவில்லை/ },
+  CUSTOMER_REFUSED: { en: /was not accepted/, hi: /स्वीकार नहीं किया गया/, hinglish: /accept nahi hua/, ta: /ஏற்கப்படவில்லை/ },
+  FUTURE_DELIVERY_REQUESTED: { en: /later delivery was requested/, hi: /बाद में डिलीवरी/, hinglish: /baad mein delivery/, ta: /பிறகு டெலிவரி/ },
+  COD_NOT_READY: { en: /cash was not ready/, hi: /नकद तैयार नहीं था/, hinglish: /cash ready nahi tha/, ta: /பணம் தயாராக இல்லை/ },
+};
+const LANGS = ['en', 'hi', 'hinglish', 'ta'] as const;
+
+test('"where is my parcel?" says not rescheduled, why, and asks what is needed, every time, in four languages', async () => {
+  for (const reason of Object.keys(WHY) as Ndr['reason_code'][]) {
+    for (const lang of LANGS) {
+      const { agent, ndr, writes } = setup(reason);
+      ndr.customer.preferred_language = lang;
+      const { conversation } = await agent.start('k', ndr);
+      for (let time = 1; time <= 3; time++) {
+        const replies = await agent.handle(conversation.id, WHERE[lang]);
+        const label = `${reason} ${lang} time ${time}: ${JSON.stringify(replies)}`;
+        assert.equal(replies.length, 1, label);
+        assert.match(replies[0], NOT_BOOKED[lang], label);
+        assert.match(replies[0], WHY[reason][lang], label);
+        // A day is no use while the address is wrong, so that one asks for the address first.
+        assert.match(replies[0], (reason === 'ADDRESS_ISSUE' ? ASK_ADDRESS : ASK_DAY)[lang], label);
+      }
+      assert.equal(writes.length, 0);
+    }
+  }
+});
+
+test('"where is my parcel?" with a day proposed, booked, or being moved tells the truth', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-22T09:00:00+05:30') });
+  const { agent, ndr } = setup('CUSTOMER_NOT_REACHABLE');
+  ndr.customer.preferred_language = 'en';
+  const { conversation } = await agent.start('k', ndr);
+  const ask = async (text: string) => (await agent.handle(conversation.id, text)).join(' | ');
+  await ask('tomorrow evening');
+  assert.match(await ask(WHERE.en), /not yet rescheduled.*23 Dec, evening\. Is that correct\?$/);
+  await ask('yes');
+  for (let i = 0; i < 2; i++) assert.match(await ask(WHERE.en), /^Your delivery is booked for .*23 Dec, evening\.$/);
+  await ask('day after tomorrow morning');
+  assert.match(await ask(WHERE.en), /booked for .*23 Dec, evening\. Deliver on .*24 Dec, morning\. Is that correct\?$/);
+});
+
+test('a saved address or payment link is not a booked delivery, and the day can still be booked', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-22T09:00:00+05:30') });
+  const saved = { address_update: ['ADDRESS_ISSUE', 'Flat 3, MG Road, near City Mall, pincode 560038'], prepaid: ['COD_NOT_READY', 'pay online'] } as const;
+  for (const [type, [reason, text]] of Object.entries(saved)) {
+    for (const lang of LANGS) {
+      const { agent, ndr, writes } = setup(reason);
+      ndr.customer.preferred_language = lang;
+      const { conversation } = await agent.start('k', ndr);
+      await agent.handle(conversation.id, text);
+      await agent.handle(conversation.id, 'yes');
+      assert.equal(writes[0]?.type, type);
+      for (let i = 0; i < 2; i++) {
+        const [reply] = await agent.handle(conversation.id, WHERE[lang]);
+        assert.match(reply, NOT_BOOKED[lang], type);
+        assert.match(reply, ASK_DAY[lang], type);
+      }
+      await agent.handle(conversation.id, 'tomorrow evening');
+      await agent.handle(conversation.id, 'yes');
+      assert.deepEqual(writes[1], { type: 'reattempt', date: '2026-12-23', slot: 'evening' });
+    }
+  }
+});
+
+test('common ways to ask where the parcel is are all understood', () => {
+  for (const text of ['where is it', 'where is parcel', "where's the parcel", 'parcel kidhar hai', 'parcel kahan h', 'मेरा पार्सल किधर है', 'பார்சல் எப்ப வரும்', 'பார்சல் எங்க இருக்கு', 'பார்சல் எங்க'])
+    assert.deepEqual(parseMessage(text).topics, ['time'], text);
+  assert.deepEqual(parseMessage('where is it going').topics, ['address']);
+  assert.deepEqual(parseMessage('எப்படி செலுத்த வேண்டும்').topics, ['amount']);
+  assert.notDeepEqual(parseMessage('பார்சல் எங்களுக்கு').topics, ['time']);
+});
+
+test('a numeric date is not saved as a house address, and the named month counts', () => {
+  const today = '2026-12-25';
+  const cases: [string, string | undefined, string | undefined][] = [
+    ['26, evening', undefined, 'evening'], ['deliver on 26, evening please', undefined, 'evening'],
+    ['26/12 evening', '2026-12-26', 'evening'], ['26/12/2026', '2026-12-26', undefined], ['26/12, शाम', '2026-12-26', 'evening'], ['26/12 மாலை', '2026-12-26', 'evening'],
+    ['26 jan evening', '2027-01-26', 'evening'], ['26th january', '2027-01-26', undefined], ['26 dec evening', '2026-12-26', 'evening'], ['2 jan', '2027-01-02', undefined],
+  ];
+  for (const [text, date, slot] of cases) {
+    const u = parseMessage(text, today);
+    assert.deepEqual([u.intent, u.date, u.slot], ['schedule', date, slot], text);
+  }
+  for (const [text, line1] of [['10, MG Road', '10, MG Road'], ['12/4 Gandhi Street', '12/4 Gandhi Street'], ['26, Morning Star Apartments', '26, Morning Star Apartments'], ['24/7 Main Road, 560001', '24/7 Main Road']])
+    assert.equal(parseMessage(text, today).line1, line1, text);
+});
+
+test('a discount question during a confirmation repeats what "yes" will do', async () => {
+  const { agent, ndr, writes } = setup('CUSTOMER_NOT_REACHABLE');
+  ndr.customer.preferred_language = 'en';
+  const { conversation } = await agent.start('k', ndr);
+  await agent.handle(conversation.id, 'cancel my order');
+  const [reply] = await agent.handle(conversation.id, 'give me a discount');
+  assert.match(reply, /cannot offer discounts or refunds.*Shall I cancel it\?$/);
+  assert.equal(writes.length, 0);
+});
+
+test('a finished message is not reported as failed when only releasing the lock fails', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url: string) => (url.includes('try_lock') ? json(200, true) : json(500, {})));
+  const db = new SupabaseStore('http://db', 'k');
+  assert.equal(await db.lock('c1', async () => 'saved'), 'saved');
+  await assert.rejects(db.lock('c1', async () => { throw new Error('real problem'); }), /real problem/);
+});
+
+test('one delivery that cannot be started does not stop the timer from contacting the others', async () => {
+  const { agent, ndr } = setup('CUSTOMER_NOT_REACHABLE');
+  const data = ['BAD', 'A1', 'A2'].map((awb, i) => ({ ...ndr, awb, ndr_id: 'N' + awb, attempted_at: new Date(Date.now() - (9 - i) * 60_000).toISOString() }));
+  const started: string[] = [];
+  const picky = { start: async (key: string, n: Ndr) => { if (n.awb === 'BAD') throw new Error('TMS 404'); started.push(n.awb); return agent.start(key, n); } } as unknown as Agent;
+  const tms = { listNdrPage: async () => ({ data, next_page: null, total: 3, per_page: 50 }) } as unknown as TmsClient;
+  assert.equal(await pollNewNdrs({ store: new MemoryStore(), agent: picky, tmsFor: () => tms }, 'k'), 2);
+  assert.deepEqual(started, ['A1', 'A2']);
+});
+
+test('changing the address or payment after booking does not forget the booked day', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-22T09:00:00+05:30') });
+  const booked = { en: /booked for .*23 Dec, evening/, hi: /23 .*शाम के लिए तय है/, hinglish: /23 Dec, shaam ke liye book hai/, ta: /23.*மாலை அன்று பதிவாகியுள்ளது/ };
+  for (const change of ['Flat 3, MG Road, near City Mall, pincode 560038', 'pay online']) {
+    for (const lang of LANGS) {
+      const { agent, ndr, writes } = setup('CUSTOMER_NOT_REACHABLE');
+      ndr.customer.preferred_language = lang;
+      const { conversation } = await agent.start('k', ndr);
+      for (const text of ['tomorrow evening', 'yes', change, 'yes']) await agent.handle(conversation.id, text);
+      assert.equal(writes.length, 2);
+      for (let i = 0; i < 2; i++) {
+        const [reply] = await agent.handle(conversation.id, WHERE[lang]);
+        assert.match(reply, booked[lang]);
+        assert.doesNotMatch(reply, NOT_BOOKED[lang]);
+        assert.doesNotMatch(reply, ASK_DAY[lang]);
+      }
+    }
+  }
+});

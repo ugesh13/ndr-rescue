@@ -7,7 +7,7 @@ import type { Store } from './store.ts';
 import { detectLang, isAddressText, parseAddress, parseMessage } from './parse.ts';
 import { llmUnderstand } from './llm.ts';
 import { allowedDates, isAllowedDate, isSlotOver, openSlots } from './dates.ts';
-import { confirmText, answer, doneText, formatDate, formatSlot, nudge, opening, openingQuestion, say, statusText } from './replies.ts';
+import { confirmText, answer, doneText, formatDate, formatSlot, isSettled, nudge, opening, openingQuestion, say, statusText } from './replies.ts';
 import { brandConfig, brandLang, firstLanguage } from './config.ts';
 import { log, looksLikeAddress, looksLikeQuestion } from './mask.ts';
 
@@ -123,7 +123,9 @@ export class Agent {
   private async answerAll(c: Conversation, topics: Topic[]): Promise<string> {
     const fresh = topics.some((t) => t === 'address' || t === 'summary' || t === 'amount');
     const facts = fresh ? await this.shipmentFacts(c) : { address: c.ndr.address, payment_mode: c.ndr.payment_mode };
-    const parts = topics.map((t) => answer(t, c.ndr, facts, c.lang));
+    // Before anything is saved, the answer to "where is it?" already says why the attempt failed.
+    const asked = topics.includes('time') && !c.done ? topics.filter((t) => t !== 'reason') : topics;
+    const parts = asked.map((t) => answer(t, c.ndr, facts, c.lang, c));
     if (topics.includes('human')) {
       this.handOff(c, 'customer asked for a person');
       parts.push(say('handoff', c.lang));
@@ -149,6 +151,12 @@ export class Agent {
     return last.includes(ask) ? '' : ask;
   }
 
+  // After "where is my parcel?": always ask for what is missing, even if we just asked it.
+  private afterStatus(c: Conversation): string {
+    if (c.pending) return confirmText(c.pending, c.lang);
+    return isSettled(c) ? '' : nudge(c.ndr, c.lang, c.done);
+  }
+
   private async respond(c: Conversation, text: string, out: string[]): Promise<void> {
     c.lang = brandLang(c.ndr.brand, detectLang(text, c.lang));
     const u = await this.understand(c, text);
@@ -161,7 +169,7 @@ export class Agent {
       c.pending = undefined;
       return this.reply(c, say('abuse', lang), out);
     }
-    if (u.intent === 'discount') return this.reply(c, c.done ? say('noOffer', lang, statusText(c.done, lang)) : say('noPromise', lang), out);
+    if (u.intent === 'discount') return this.reply(c, c.pending || c.done ? say('noOffer', lang, this.nextStep(c)) : say('noPromise', lang), out);
     if (u.intent === 'keep') return this.keep(c, out);
     if (u.intent === 'offtopic') return this.reply(c, say('redirect', lang, this.nextStep(c)), out);
     // Questions and greetings change nothing: answer and stay where we are.
@@ -172,8 +180,9 @@ export class Agent {
       const topics: Topic[] = u.topics?.length ? u.topics : ['other'];
       const facts = await this.answerAll(c, topics);
       // Once something is booked, "who are you?" needs only the fact, not the booking again.
-      const showNext = !c.done || c.pending || topics.includes('time') || topics.includes('summary');
-      return this.reply(c, `${facts} ${showNext && !topics.includes('human') ? this.afterAnswer(c) : ''}`.trim(), out);
+      const showNext = !c.done || c.pending || topics.includes('summary');
+      const next = topics.includes('human') ? '' : topics.includes('time') ? this.afterStatus(c) : showNext ? this.afterAnswer(c) : '';
+      return this.reply(c, `${facts} ${next}`.trim(), out);
     }
     // A request that also asks something: answer first, then handle the request below.
     if (u.topics?.length) {
@@ -313,7 +322,8 @@ export class Agent {
       const result = await this.tmsFor(c.apiKey).write(c.ndr.ndr_id, c.ndr.awb, action, c.changes ?? 0);
       c.changes = (c.changes ?? 0) + 1;
       this.event(c, 'tms_write', `${action.type}: ${result}`);
-      c.state = 'resolved'; c.outcome = action.type; c.done = action; c.resolvedAt ??= now();
+      c.state = 'resolved'; c.outcome = action.type; c.done = action; if (action.type === 'reattempt') c.booked = action;
+      c.resolvedAt ??= now();
       c.pending = undefined; c.partial = {};
       this.reply(c, doneText(action, c.lang), out);
     } catch (e) {

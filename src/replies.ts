@@ -231,8 +231,9 @@ const NUDGE: Record<Lang, string> = {
   hinglish: 'Kis din aur kis time delivery karein?',
   ta: 'எந்த நாள், எந்த நேரம் டெலிவரி செய்யலாம்?',
 };
-export const nudge = (ndr: Ndr, lang: Lang) =>
-  ndr.reason_code === 'ADDRESS_ISSUE' ? say('askAddress', lang) : NUDGE[lang];
+// A wrong address comes first: a day is no use until the courier can find the door.
+export const nudge = (ndr: Ndr, lang: Lang, done?: Action) =>
+  ndr.reason_code === 'ADDRESS_ISSUE' && done?.type !== 'address_update' ? say('askAddress', lang) : NUDGE[lang];
 
 // Where things stand after something was written to the TMS.
 export function statusText(done: Action, lang: Lang): string {
@@ -255,9 +256,41 @@ const REASON: Record<Reason, Record<Lang, string>> = {
   COD_NOT_READY: { en: 'the cash was not ready', hi: 'नकद तैयार नहीं था', hinglish: 'cash ready nahi tha', ta: 'பணம் தயாராக இல்லை' },
 };
 
+// What was last saved, and the delivery day if one is booked. A saved address or a payment link
+// does not book a delivery (the TMS still shows no next attempt), and does not cancel one either.
+export interface Saved { done?: Action; booked?: Action }
+export const isSettled = ({ done, booked }: Saved) => Boolean(booked) || done?.type === 'reattempt' || done?.type === 'rto';
+
+function whereText(ndr: Ndr, lang: Lang, saved: Saved): string {
+  const { done, booked } = saved;
+  if (!isSettled(saved)) return notBookedText(ndr, lang, done);
+  const both = booked && (done?.type === 'address_update' || done?.type === 'prepaid') ? [done, booked] : [done ?? booked];
+  return both.map((a) => statusText(a!, lang)).join(' ');
+}
+
+// "Where is my parcel?" while no delivery day is booked: say so, and say why.
+function notBookedText(ndr: Ndr, lang: Lang, done?: Action): string {
+  const why = REASON[ndr.reason_code][lang];
+  if (done) {
+    const t: Record<Lang, string> = {
+      en: 'Your delivery is not yet rescheduled, because no new day is booked.',
+      hi: 'आपकी डिलीवरी अभी दोबारा तय नहीं हुई है, क्योंकि नया दिन अभी तय नहीं है।',
+      hinglish: 'Aapki delivery abhi reschedule nahi hui hai, kyunki naya din abhi book nahi hai.',
+      ta: 'உங்கள் டெலிவரி இன்னும் மறுபடி திட்டமிடப்படவில்லை, ஏனெனில் புதிய நாள் இன்னும் பதிவாகவில்லை.' };
+    return `${statusText(done, lang)} ${t[lang]}`;
+  }
+  const t: Record<Lang, string> = {
+    en: `Your delivery is not yet rescheduled. The courier's last attempt failed because ${why}, and no new day is booked.`,
+    hi: `आपकी डिलीवरी अभी दोबारा तय नहीं हुई है। कूरियर की पिछली कोशिश सफल नहीं हुई क्योंकि ${why}, और नया दिन अभी तय नहीं है।`,
+    hinglish: `Aapki delivery abhi reschedule nahi hui hai. Courier ki pichli koshish fail hui kyunki ${why}, aur naya din abhi book nahi hai.`,
+    ta: `உங்கள் டெலிவரி இன்னும் மறுபடி திட்டமிடப்படவில்லை. கூரியரின் கடந்த முயற்சி தோல்வியடைந்த காரணம்: ${why}. புதிய நாள் இன்னும் பதிவாகவில்லை.` };
+  return t[lang];
+}
+
 // Answers about this customer's own parcel. Every fact comes from the NDR and the TMS shipment.
 // Nothing else is available here, so nothing else can leak: no other orders, staff or company data.
-export function answer(topic: Topic, ndr: Ndr, shipment: { address: Ndr['address']; payment_mode: string }, lang: Lang): string {
+export function answer(topic: Topic, ndr: Ndr, shipment: { address: Ndr['address']; payment_mode: string }, lang: Lang, saved: Saved = {}): string {
+  if (topic === 'time') return whereText(ndr, lang, saved);
   const items = ndr.items.map((i) => `${i.name} x${i.qty}`).join(', ') || '-';
   const { address } = shipment;
   const where = `${address.line1}, ${address.city} ${address.pincode}`;
@@ -311,7 +344,7 @@ export function answer(topic: Topic, ndr: Ndr, shipment: { address: Ndr['address
       hinglish: `Aapka ${b} parcel (tracking number ${awb}): ${items}, Rs ${amt}. Address: ${where}.`,
       ta: `உங்கள் ${b} பார்சல் (tracking number ${awb}): ${items}, Rs ${amt}. முகவரி: ${where}.` },
   };
-  // "time" is answered by the status line the agent adds; "human" and "other" go to the ops team.
+  // "human" and "other" go to the ops team, and the agent says so.
   return t[topic]?.[lang] ?? '';
 }
 

@@ -123,7 +123,9 @@ export class SupabaseStore implements Store {
     try {
       return await fn();
     } finally {
-      await this.call('DELETE', `locks?key=eq.${encodeURIComponent(key)}`);
+      // The work is already saved, and the lock expires by itself: a failure here must not turn a
+      // finished message into "not sent", or hide the real error.
+      await this.call('DELETE', `locks?key=eq.${encodeURIComponent(key)}`).catch((e) => log('lock.release_failed', { error: String(e) }));
     }
   }
 

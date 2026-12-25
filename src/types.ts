@@ -78,6 +78,7 @@ export interface Conversation {
   customerReplied: boolean;
   outcome?: Action['type'];
   done?: Action;                  // what was last written to the TMS
+  booked?: Action;                // the delivery day in the TMS; a later address or payment change keeps it
   changes?: number;               // how many writes so far (part of the idempotency key)
   handoff?: string;               // why ops must look; stays until a human takes over
   messages: Message[];

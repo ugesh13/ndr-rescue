@@ -3,11 +3,14 @@ import type { TmsClient } from './tms.ts';
 import type { Store } from './store.ts';
 import type { Agent } from './agent.ts';
 import type { Ndr } from './types.ts';
+import { log } from './mask.ts';
 
 export interface PollDeps { store: Store; tmsFor: (apiKey: string, newChat?: boolean) => TmsClient; agent: Agent }
 
 // Pages read from the end of the list: enough for 150 new events, and only a few TMS calls.
 const MAX_PAGES_BACK = 3;
+// After this many failures in one run the TMS or database is probably down, so wait for the next run.
+const MAX_FAILURES = 3;
 
 export async function pollNewNdrs({ store, tmsFor, agent }: PollDeps, key: string, limit = 2, maxAgeMs = 60 * 60_000) {
   const tms = tmsFor(key, true);
@@ -24,12 +27,18 @@ export async function pollNewNdrs({ store, tmsFor, agent }: PollDeps, key: strin
     if (recent.length < data.length) break;
   }
   fresh.sort((a, b) => Date.parse(a.attempted_at) - Date.parse(b.attempted_at));
-  let started = 0;
+  let started = 0, failed = 0;
   for (const ndr of fresh) {
-    if (started >= limit) break;
+    if (started >= limit || failed >= MAX_FAILURES) break;
     if ((await store.findByAwb(key, ndr.awb))?.ndr.ndr_id === ndr.ndr_id) continue;
-    await agent.start(key, ndr);
-    started++;
+    try {
+      await agent.start(key, ndr);
+      started++;
+    } catch (e) {
+      // One delivery that cannot be started must not hold up the ones behind it.
+      failed++;
+      log('poll.start_failed', { awb: ndr.awb, error: String(e) });
+    }
   }
   return started;
 }
