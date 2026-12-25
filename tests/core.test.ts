@@ -944,3 +944,13 @@ test('an address in English letters does not change the language of the chat', (
   for (const text of ['12, Main Road, near the temple, 560038', 'Flat 4, 5th Main, near the park, 560038']) assert.equal(detectLang(text, 'en'), 'en', text);
   assert.equal(detectLang('main kal ghar pe hoon', 'en'), 'hinglish');
 });
+
+test('a list of Tamil dates does not end the sentence with two dots', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-25T09:00:00+05:30') });
+  const { agent, ndr } = setup('COD_NOT_READY');
+  ndr.customer.preferred_language = 'ta';
+  const { conversation } = await agent.start('k', ndr);
+  const [reply] = await agent.handle(conversation.id, 'ஆன்லைன் வேண்டாம்');
+  assert.match(reply, /எந்த நாளில்/);
+  assert.doesNotMatch(reply, /\.\./);
+});

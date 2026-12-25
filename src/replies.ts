@@ -140,7 +140,8 @@ const TEXT: Record<Key, Record<Lang, string>> = {
     ta: 'உறுதிப்படுத்த "ஆம்" என பதிலளிக்கவும், அல்லது எதை மாற்ற வேண்டும் என்று சொல்லுங்கள்.' },
 };
 
-export const say = (key: Key, lang: Lang, x = '') => TEXT[key][lang].replace('{x}', x);
+// Short Tamil dates end in a dot, so a sentence ending in one would get two.
+export const say = (key: Key, lang: Lang, x = '') => TEXT[key][lang].replace('{x}', () => x).replace('..', '.');
 
 // The first message depends on why the delivery failed.
 const OPENING: Record<Ndr['reason_code'], Record<Lang, string>> = {
