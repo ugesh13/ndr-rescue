@@ -208,7 +208,7 @@ export class Agent {
       c.pending = undefined; c.partial = {}; c.state = c.done ? 'resolved' : 'open';
       return this.reply(c, this.nextStep(c), out);
     }
-    if ((u.intent === 'yes' || u.intent === 'no') && !c.pending && c.done) return this.reply(c, statusText(c.done, lang), out);
+    if ((u.intent === 'yes' || u.intent === 'no') && !c.pending && c.done) return this.reply(c, `${statusText(c.done, lang)} ${u.intent === 'yes' ? this.afterStatus(c) : ''}`.trim(), out);
     // "Do you still want it?" is a yes/no question, so a plain yes or no is a full answer.
     if (c.ndr.reason_code === 'CUSTOMER_REFUSED' && !c.done) {
       if (u.intent === 'yes') return this.collectSlot(c, u, out);
@@ -325,7 +325,8 @@ export class Agent {
       c.state = 'resolved'; c.outcome = action.type; c.done = action; if (action.type === 'reattempt') c.booked = action;
       c.resolvedAt ??= now();
       c.pending = undefined; c.partial = {};
-      this.reply(c, doneText(action, c.lang), out);
+      // A saved address or payment link does not book a delivery, so ask for the day now.
+      this.reply(c, `${doneText(action, c.lang)} ${this.afterStatus(c)}`.trim(), out);
     } catch (e) {
       // Keep the pending action so ops (or the retry job) can see what the customer asked for.
       this.event(c, 'tms_write_failed', e instanceof TmsError ? `${action.type}: ${e.code}` : action.type);

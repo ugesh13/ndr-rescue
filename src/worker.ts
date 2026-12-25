@@ -209,6 +209,11 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
 
 export default {
   async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
+    // Link checkers and uptime monitors send HEAD: same answer as GET, without the body.
+    if (req.method === 'HEAD') {
+      const { status, headers } = await this.fetch(new Request(req.url, { headers: req.headers }), env, ctx);
+      return new Response(null, { status, headers });
+    }
     try {
       return await route(req, env, ctx);
     } catch (e: any) {

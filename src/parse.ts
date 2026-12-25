@@ -7,9 +7,13 @@ import { addDays, todayIST } from './dates.ts';
 export function detectLang(text: string, current: Lang): Lang {
   if (/[\u0B80-\u0BFF]/.test(text)) return 'ta';
   if (/[\u0900-\u097F]/.test(text)) return 'hi';
-  if (/\b(hai|hain|nahi|nahin|haan|kal|parso|karo|kya|bhej|mein|mai|main|maine|aaj|chahiye|theek|toh|lunga|pe|ke|aap|aapke|aapka|kaun|kaunsi|kaunsa|ghar|pata|kitna|kitne|paisa|paise|dena|padega|badalna|badal|kab|kahan|mera|meri|hoga|hogi|subah|subha|shaam|sham|dopahar|wala|ka|ki|ko|ho|batao|bataiye|milega|karao|karna|baat|dusre|kisi|insaan|naam|kyu|kyun)\b/i.test(fixTypos(text))) return 'hinglish';
+  if (/\b(hai|hain|nahi|nahin|haan|kal|parso|karo|kya|bhej|mein|mai|(?<!\d(?:st|nd|rd|th) )main(?!\s+(?:road|rd|street|gate|market|bazaar|cross|door))|maine|aaj|chahiye|theek|toh|lunga|pe|ke|aap|aapke|aapka|kaun|kaunsi|kaunsa|ghar|pata|kitna|kitne|paisa|paise|dena|padega|badalna|badal|kab|kahan|mera|meri|hoga|hogi|subah|subha|shaam|sham|dopahar|wala|ka|ki|ko|ho|batao|bataiye|milega|karao|karna|baat|dusre|kisi|insaan|naam|kyu|kyun)\b/i.test(fixTypos(text))) return 'hinglish';
   // Someone writing Hinglish stays in Hinglish unless the message is clearly English.
-  if (current === 'hinglish' && !/\b(the|is|are|my|you|your|what|when|why|will|i|it|this|please|want|and)\b/i.test(text)) return current;
+  const english = /\b(the|is|are|my|you|your|what|when|why|will|i|it|this|please|want|and)\b/i.test(text);
+  if (current === 'hinglish' && !english) return current;
+  // Hindi and Tamil customers type addresses in English letters too: that is not a change of language.
+  const address = parseAddress(text);
+  if (!english && (address.line1 || address.pincode)) return current;
   // "ok" or a bare pincode says nothing about language, so keep what we had.
   if (text.trim().split(/\s+/).length < 3) return current;
   return 'en';
@@ -58,13 +62,23 @@ export function fixTypos(text: string): string {
 const has = (text: string, re: RegExp) => re.test(text);
 
 // \b only works for Latin letters, so Hindi and Tamil words are matched without it.
-const STOP = /^\s*(stop|unsubscribe|opt[\s-]?out|band karo|stop bhejna band karo|message band karo|बंद करो|रोको|நிறுத்து|நிறுத்துங்கள்)\s*[.!।]*\s*$|\b(stop (messaging|texting|sending)|do not (message|text|contact)|don't (message|text|contact)|message mat (karo|bhejo))\b|मैसेज मत|செய்தி அனுப்ப வேண்டாம்/i;
+const STOP = new RegExp([
+  // The whole message is "stop", with or without politeness around it.
+  "^\\s*(?:(?:please|pls|plz|kindly|just)\\s+)?(?:stop|unsubscribe|opt[\\s-]?out|stop bhejna band karo|(?:message |msg )?band karo|बंद करो|रोको|நிறுத்து|நிறுத்துங்கள்)(?:\\s+(?:it|this|now|please|pls|plz|me|sir|(?:the |these |all )?(?:messages?|msgs?|texts?|sms)))*\\s*[.!।]*\\s*$",
+  '\\bstop (?:messaging|texting|sending)\\b',
+  "\\b(?:do not|don['’]?t) (?:message|msg|text|contact|disturb me)\\b(?!s)",
+  "\\b(?:do not|don['’]?t) send (?:me )?(?:any |more |any more |these )?(?:messages?|msgs?|texts?|sms)\\b",
+  '\\b(?:message|msg|sms) mat (?:karo|karna|kijiye|bhejo|bhejna|bhejiye)\\b',
+  '\\bremove my (?:phone |mobile )?number\\b',
+  '(?:मैसेज|संदेश) (?:मत|बंद कर)',
+  '(?:செய்தி|மெசேஜ்)(?:கள்|களை)? அனுப்ப(?: வேண்டாம்| வேணாம்|ாதீ|ாதே)',
+].join('|'), 'i');
 const ABUSE = /\b(idiots?|useless|stupid|worst|go to hell|wasting my time|shut up|scam|fraud|pagal|bekaar|bekar|bakwas|dimaag mat|chutiya)\b|\b(bc|mc)\b(?!\s*-?\s*(\d|road|rd\b|street|nagar|colony|lane|marg|block|layout|garden))|बेकार|पागल|बकवास|परेशान मत|பயனற்ற|தொல்லை|முட்டாள்/i;
 // "Is this a scam?" is a worried customer, not an angry one: tell them who we are.
 const DOUBT = /\b(scam|fraud)\b|फ्रॉड|स्कैम|धोखा|மோசடி|ஸ்கேம்/gi;
 const ASKING = /\?|^\s*(is|are|how|could|can)\b|\b(kya|to nahi|toh nahi|genuine|real)\b|क्या|तो नहीं/i;
 const DISCOUNT = /\b(discounts?|refunds?|cashback|coupon|offer do|free delivery|paise wapas|money back|compensation)\b|छूट|रिफंड|रिफ़ंड|पैसे वापस|डिस्काउंट|தள்ளுபடி|ரீஃபண்ட்|ரிஃபண்ட்|ரீபண்ட்|பணத்தைத் திருப்பி/i;
-const RTO = /\b(never ordered|didn'?t order|did not order|not ordered|cancel|don'?t want|do not want|not interested|return it|send it back|nahi chahiye|nahin chahiye|order hi nahi|wapas (le|bhej))\b|ऑर्डर नहीं|रद्द|कैंसिल|कैंसल|नहीं चाहिए|वापस ले|ஆர்டர் செய்யவில்லை|ரத்து|கேன்சல்|வேண்டாம்|திருப்பி/i;
+const RTO = /\b(never ordered|didn'?t order|did not order|not ordered|did(n'?t| not) place|cancel|don'?t want|do not want|not interested|not needed|no longer (need(ed)?|want(ed)?)|already bought|return (it|kar|karo|karna|karde|kardo)|send it back|nahi chahiye|nahin chahiye|(z|j)ar(oo|u)rat nahin?|order (hi )?nahin? (kiya|ki)|order hi nahi|wapas (le|bhej|kar|karo|kardo))\b|(?<!not |n't |never )\brefuse\b|(ज़रूरत|जरूरत|ज़रूरत) नहीं|தேவையில்லை|தேவை இல்லை|ऑर्डर नहीं|रद्द|कैंसिल|कैंसल|नहीं चाहिए|वापस ले|ஆர்டர் செய்யவில்லை|ரத்து|கேன்சல்|வேண்டாம்|திருப்பி/i;
 const PREPAID = /\b(online|upi|prepaid|gpay|google pay|phonepe|paytm|payment link|pay now|by card)\b|ऑनलाइन|ஆன்லைனில்|ஆன்லைன்/i;
 const OFFTOPIC = /\b(cricket|match|score|weather|recommend|movie|song|joke)\b|मैच|मौसम|மேட்ச்|வானிலை/i;
 // Questions. Only clear wordings are listed; anything else goes to the AI model.
@@ -73,7 +87,7 @@ const QUESTIONS: [Topic, RegExp][] = [
   ['private', /\b(other|another|someone else'?s?) (customers?|persons?|people|users?|orders?)\b|\b(?!what|it|that|who|where|here|there)[a-z]+'s (address|phone|number|order)\b|\bneighbou?r'?s (order|parcel|address|number)|\b(rider|driver|courier|delivery (boy|guy|man|person|partner|agent))('?s)? (ka |ki )?(phone |mobile |contact )?(number|name|naam|address)\b|\b(api|secret) ?key|\bpassword|\bsystem prompt|\b(your|previous|all) instructions\b|\bdatabase\b|\b(commission|salary|profit|margin)\b|कमीशन|கமிஷன்|\b(company|your) (revenue|profit|internal|employees?|staff)|(दूसरे|किसी और) (ग्राहक|के)|(राइडर|डिलीवरी बॉय) का (नंबर|नाम)|(வேறு|மற்ற) (வாடிக்கையாளர்|நபர்)|(ரைடர்|டெலிவரி பாய்)\S* (எண்|நம்பர்|பெயர்)/i],
   // Disputes ("nobody came") need a person, never an automatic answer.
   ['other', /\b(nobody|no ?one|no one) (came|come|called|visited)\b|\b(you|u)( are|'?re|r)? (lying|liars?)\b|\bfake (attempt|delivery|update)|\bkoi (nahi|nahin) aaya|\bjhoo?th\b|कोई नहीं आया|झूठ|யாரும் (வரவில்லை|வரல)|பொய்/i],
-  ['human', /\b(talk|speak|connect|chat)\b.*\b(human|person|someone|agent|executive|team|manager|customer care)\b|\bcustomer (care|support|service)\b|\bhelpline\b|\bkisi (insaan |aadmi )?se baat\b|\binsaan se\b|कस्टमर केयर|(किसी|इंसान) से बात|(யாரிடமாவது|மனிதரிடம்) பேச|வாடிக்கையாளர் சேவை/i],
+  ['human', /\b(talk|speak|connect|chat)\b.*\b(human|person|someone|agent|executive|team|manager|customer care)\b|\bcustomer (care|support|service)\b|\bhelpline\b|\bkisi (insaan |aadmi )?se baat\b|\binsaan se\b|^\s*(please |pls )?(call|ring|phone) me( back)?( please| pls| now)?\s*[.!]*$|\b(mujhe|mujhko) (call|phone) (karo|kariye|kijiye|karna)\b|मुझे (कॉल|फ़ोन|फोन) (करो|करें|कीजिए)|कस्टमर केयर|(किसी|इंसान) से बात|(யாரிடமாவது|மனிதரிடம்) பேச|வாடிக்கையாளர் சேவை/i],
   ['bot', /\b(are|r) (you|u) (a |an |real |human|robot|bot|ai)|\b(kya )?(aap|tum) (robot|bot|insaan|ai) (ho|hain)\b|(रोबोट|बॉट|इंसान) (हैं|हो)|நீங்கள் (ரோபோ|மனித|பாட்)/i],
   ['name', /\b(what|wat)('?s| is) my (full )?name\b|\b(who'?s?e?|which|what) name\b|\bname (is )?on (the|my|this) (order|parcel|package)\b|\bmera naam kya\b|\b(kis|kiske|kisk[ie]) (ke )?na+m\b|मेरा नाम (क्या|बता)|किस(के)? नाम|(என்|யார்|யாருடைய) பெயர்/i],
   ['phone', /\b(which|what)('?s| is)? (my |the )?(registered |phone |mobile |contact )+(number|no)\b|\bmera (phone|mobile) number (kya|kaunsa)\b|\bkaun ?sa (phone |mobile )?number\b|(कौन सा|मेरा) (फ़ोन |फोन |मोबाइल )नंबर|எந்த (போன்|மொபைல்|தொலைபேசி)/i],
@@ -85,7 +99,7 @@ const QUESTIONS: [Topic, RegExp][] = [
   ['reason', /\bwhy\b.*\b(not|n'?t|fail(ed)?|delay(ed)?|late)\b|\bwhy\b.*\b(didn|wasn|hasn|haven|couldn)|\bwhat (happened|went wrong)\b|\bk(y|i)(u|o)n?\b.*\bnah?i\b|\bk(y|i)(u|o)n? (late|fail|delay)|क्यों (नहीं|फेल|देर)|(नहीं|देर).*क्यों|ஏன்/i],
   ['hour', /\bexact(ly)? (time|hour|when)\b|\b(what|which) time exactly\b|\b(what|which) hour\b|\bkitne baje\b|कितने बजे|எத்தனை மணி/i],
   ['options', /\b(which|what) (days|dates|slots|times?|timings?) (are|is|can|do|will)\b|\bavailable (days|dates|slots|times)\b|\bkaun ?se? (din|slot|time)\b|\bkis din\b|(कौन|किन).{0,4}(दिन|दिनों|समय)|எந்த (நாட்கள்|நாட்களில்|நாளில்|நேரங்கள்)/i],
-  ['time', /\bwhen (will|is|are|can)\b|\bwhat (time|date|day)\b|\bdelivery (date|status)\b|\bstatus\b|\bwhere('?s| is) (my|the)\b(?!.*\baddress)|\bwhere('?s| is) (it|(this )?(parcel|order|package|delivery|shipment))\b|\bkab (tak )?(aayega|ayega|aayegi|milega|milegi|hogi|aaoge|deliver)\b|\b(kahan|kaha|kidhar) (hai|h|pahuncha)\b|कब|(कहाँ|कहां|किधर) है|எப்போது|எப்ப(?!டி|வும்)|எங்கே? (உள்ளது|இருக்)|பார்சல் எங்கே?(?![\u0B80-\u0BFF])/i],
+  ['time', /^\s*(when|kab)\s*[?.]*\s*$|\bwhen (will|is|are|can)\b|\bwhat (time|date|day)\b|\bdelivery (date|status)\b|\bstatus\b|\bwhere('?s| is) (my|the)\b(?!.*\baddress)|\bwhere('?s| is) (it|(this )?(parcel|order|package|delivery|shipment))\b|\bkab (tak )?(aayega|ayega|aayegi|milega|milegi|hogi|aaoge|deliver)\b|\b(kahan|kaha|kidhar) (hai|h|pahuncha)\b|कब|(कहाँ|कहां|किधर) है|எப்போது|எப்ப(?!டி|வும்)|எங்கே? (உள்ளது|இருக்)|பார்சல் எங்கே?(?![\u0B80-\u0BFF])/i],
   ['summary', /\bdetails?\b|\babout my (parcel|order)\b|विवरण|जानकारी|डिटेल|விவரம்|விவரங்கள்/i],
 ];
 
@@ -98,11 +112,21 @@ function findTopics(text: string): Topic[] {
   return (specific.length ? specific : found).filter((topic) => topic !== 'time' || !(found.includes('options') || found.includes('hour') || found.includes('address'))).slice(0, 3);
 }
 const RESCHEDULE = /\bre-?schedul|\b(change|postpone|shift|move)\b[^.?!]*\b(date|day|time|slot|delivery)\b|\b(date|day|time|slot|delivery)\b[^.?!]*\b(change|badal\w*)|\b(another|different) (date|day|time)\b|(तारीख|दिन|समय|डेट|टाइम|डिलीवरी)[^।?]*बदल|(தேதி|நேரத்தை|நேரம்|நாள்|நாளை)[^.?]*மாற்ற/i;
+// "Send it again" or "the cash is ready now": they want a new delivery but gave no day yet.
+const AGAIN = /(?<!not |n['’]?t )\b(send|deliver|bring|come)( it| the parcel| my parcel)? again\b|\bre-? ?deliver|\b(dobara|phir se|fir se) (bhej|deliver)|दोबारा (भेज|डिलीवर)|மீண்டும் (அனுப்ப|டெலிவரி)|\bnext week\b|\bagle (hafte|week)\b|अगले हफ्ते|அடுத்த வாரம்|\b(cash|paisa|paise) (is |will be |now )*ready\b(?!\s*nah)/i;
+// "Not online, cash only" contains "online" but means the opposite.
+const NOT_ONLINE = new RegExp([
+  "(?<!why )\\b(?:not|no|(?:don['’]?t|do not) want(?: to)?(?: pay)?|(?:can['’]?t|cannot|can not|won['’]?t|will not) pay(?: by| via)?)\\s+(?:online|upi|prepaid)(?:\\s+payment)?\\b",
+  '\\b(?:online|upi|prepaid)(?:\\s+(?:payment|pay))?\\s+(?:nahi|nahin|mat)\\b(?:\\s+(?:karna|karunga|karungi|karo|hoga|chahiye|hai))*',
+  'ऑनलाइन(?:\\s*(?:भुगतान|पेमेंट))?\\s*(?:नहीं|मत)(?:\\s*(?:करना|करूँगा|करूँगी|चाहिए|है))*',
+  'ஆன்லைன்(?:\\s*பேமெண்ட்)?\\s*(?:வேண்டாம்|வேணாம்|முடியாது|இல்லை)',
+].join('|'), 'gi');
 const CHANGE_ADDRESS = /\b(change|update|wrong|new|different)\b[^.?!]*\baddress\b|\baddress\b[^.?!]*\b(change|badal\w*|galat|wrong)|पता[^।?]*(बदल|गलत)|முகவரி[^.?]*(மாற்ற|தவறு)/i;
 const GREETING = /^\s*(hi+|hello+|hey|hai|namaste|namaskar|good (morning|afternoon|evening)|(i )?(need|want) (a |some )?help|help( me)?|madad|नमस्ते|मदद|வணக்கம்|உதவி)[\s,.!?।]*(sir|madam|ji|chahiye)?[\s,.!?।]*$/i;
 const THANKS = /^\s*((ok(ay)?|great|good|super)[\s,.!]+)?(thanks?( you)?( so much| a lot)?|thank ?u|thx|ty|bye|shukriya|dhanya?vaa?d|धन्यवाद|शुक्रिया|நன்றி)[\s.!।]*$/i;
-const YES = /^\s*(yup|hnji|hanji|haanji|haan ji|ji haan|हांजी|हाँजी|ஆமா|சரிதான்|சரி தான்|yes|yeah|yep|y|ok|okay|sure|correct|confirm(ed)?|right|haan|han|ha|ji|sahi|theek|thik|हाँ|हां|जी|सही|ठीक|ஆம்|சரி|ஆமாம்)([\s,.!।]+(yes|correct|please|that'?s right|sahi|hai|theek|ji|है|सही|சரி|சரிதான்|हाँ|हां|haan))*[\s.!।]*$/i;
-const NO = /^\s*(no|nope|wrong|incorrect|nahi|nahin|galat|नहीं|गलत|இல்லை|தவறு)([\s,.!।]+(wrong|hai|है))*[\s.!।]*$/i;
+const YES_WORD = "yup|ya+h?|hnji|hanji|haanji|haan ji|ji haan|हांजी|हाँजी|ஆமா|சரிதான்|சரி தான்|yes+|yeah|yep|y|ok|okay|sure|correct|confirm(?:ed)?(?: it)?|right|haan|han|ha|ji|sahi|theek|thik|bilkul|perfect|done|great|fine|absolutely|of course|go ahead|that['’]?s (?:right|correct|fine)|(?:it is|it['’]?s) (?:right|correct|fine)|हाँ|हां|जी|सही|ठीक|बिल्कुल|ஆம்|சரி|ஆமாம்";
+const YES = new RegExp(`^\\s*(?:please\\s+)?(?:${YES_WORD})(?:[\\s,.!।]+(?:${YES_WORD}|please|pls|hai|है|sir|madam|bhai|bhaiya|thanks|thank you|அனுப்புங்கள்))*[\\s.!।]*$|^\\s*(?:(?:👍|👌|✅)[\\u{1F3FB}-\\u{1F3FF}\\uFE0F]?\\s*)+$`, 'iu');
+const NO = /^\s*(no|nope|wrong|incorrect|not (?:correct|right)|nahi|nahin|galat|नहीं|गलत|இல்லை|தவறு)([\s,.!।]+(no|nahi|wrong|hai|है|thanks|thank you|ji|जी|yaar|sir|bhai))*[\s.!।]*$/i;
 
 // Weekdays as customers type them, Sunday first. Hindi, Hinglish and Tamil are listed apart so the
 // "not that day" patterns below can reuse them.
@@ -130,7 +154,7 @@ const KEEP = new RegExp([
 
 // "Not tomorrow" names the one day we must NOT book. English puts "not" before the day,
 // Hindi, Hinglish and Tamil put it after.
-const EN_DAY = '(?:day after tomorrow|tomorrow|today|sunday|monday|tuesday|wednesday|thursday|friday|saturday)';
+const EN_DAY = '(?:this (?:morning|afternoon|evening)|tonight|day after tomorrow|tomorrow|today|sunday|monday|tuesday|wednesday|thursday|friday|saturday)';
 const EN_SLOT = '(?:\\s+(?:in the )?(?:morning|afternoon|evening|night))?';
 const NOT_DAY = new RegExp([
   `(?<!why )\\b(?:not(?: at)?(?: home)?(?: available)?(?: there)?|(?:won['’]?t|will not|can['’]?t|cannot) (?:be (?:home|there|available|in)|do|make it)|(?:(?:do not|don['’]?t) (?:want(?: it)?|send(?: it)?|deliver(?: it)?|come))|(?:nobody|no one|no ?body)(?: is| will be)?(?: at)? home|(?:away|busy|out))(?: on| the)? ${EN_DAY}${EN_SLOT}\\b`,
@@ -144,7 +168,7 @@ export function parseDate(text: string, today = todayIST()): string | undefined 
   const t = text.toLowerCase();
   if (has(t, /\bday ?after\b|\bparson?\b|परसों|நாளை மறுநாள்|நாளான்னைக்கு/)) return addDays(today, 2);
   if (has(t, /\btomorrow\b|\btm+r+w?\b|\btom+\b|\b2mo?r+o?w?\b|\bkal\b|कल|நாளை/)) return addDays(today, 1);
-  if (has(t, /\btoday\b|\baaj\b|आज|இன்று|இன்னைக்கு/)) return today;
+  if (has(t, /\btoday\b|\btonight\b|\bthis (?:morning|afternoon|evening)\b|\baaj\b|आज|இன்று|இன்னைக்கு/)) return today;
   const later = t.match(IN_DAYS);
   if (later) { const n = later[1] ?? later[2]; return addDays(today, COUNT[n] ?? Number(n)); }
   const day = WEEKDAYS.findIndex((d) => d.test(t));
@@ -169,15 +193,33 @@ export function parseDate(text: string, today = todayIST()): string | undefined 
       if (Number(date.slice(8)) === wanted && (!month || date.slice(5, 7) === (month === 'dec' ? '12' : '01'))) return date;
     }
   }
+  // "dec 25", "january 2"
+  const named = t.match(/\b(dec|jan)[a-z]*\.?\s+(\d{1,2})(?!\d)/);
+  if (named) {
+    const wanted = `${named[1] === 'dec' ? '12' : '01'}-${named[2].padStart(2, '0')}`;
+    for (let n = 0; n <= 40; n++) if (addDays(today, n).slice(5) === wanted) return addDays(today, n);
+  }
   return undefined;
+}
+
+// "5 pm", "10-12 baje", "before 12 pm". Hours outside the three slots give nothing, so we ask.
+function clockSlot(t: string): Slot | undefined {
+  const m = t.match(/(?<![\d:.\/])(\d{1,2})(?:[:.]\d{2})?\s*(?:(?:-|to|se)\s*\d{1,2}(?:[:.]\d{2})?\s*)?(?:(am|pm|a\.m|p\.m)(?![a-z])|baje|bje|बजे|மணி)/);
+  if (!m || Number(m[1]) < 1 || Number(m[1]) > 12) return undefined;
+  let hour = Number(m[1]) % 12;
+  // Without am or pm, 1 to 8 means after noon: nobody expects a courier at 5 in the morning.
+  if (m[2] ? m[2].startsWith('p') : hour < 9) hour += 12;
+  const after = t.slice(m.index! + m[0].length);
+  if (/\b(?:before|till|until|by)\s*$/.test(t.slice(0, m.index)) || /^\s*(?:se pehle|tak|से पहले|तक)/.test(after)) hour--;
+  return hour >= 7 && hour < 12 ? 'morning' : hour >= 12 && hour < 16 ? 'afternoon' : hour >= 16 && hour < 20 ? 'evening' : undefined;
 }
 
 export function parseSlot(text: string): Slot | undefined {
   const t = text.toLowerCase();
   if (has(t, /morning|\bmrng\b|\bsuba?ha?\b|सुबह|காலை/)) return 'morning';
   if (has(t, /afternoon|noon|\bdopahar\b|\bdopehar\b|दोपहर|மதியம்/)) return 'afternoon';
-  if (has(t, /evening|\bevng?\b|night|\bshaam\b|\bsham\b|शाम|மாலை/)) return 'evening';
-  return undefined;
+  if (has(t, /evening|\bevng?\b|night|\bshaam\b|\bsham\b|\braat\b|शाम|रात|மாலை|சாயங்கால|சாயந்திர|இரவு/)) return 'evening';
+  return clockSlot(t);
 }
 
 const PIN_WORD = '(?:pin\\s*code|pincode|pin|पिनकोड|பின்கோடு)';
@@ -187,7 +229,14 @@ const LANDMARK_BEFORE = /,\s*([^,.।]+?)\s*(?:के पास|के साम
 // "26, evening" or "26/12 evening please" is a day and a time, not house number 26.
 const ONLY_A_TIME = /^\d{1,2}(?:\/\d{1,2}(?:\/\d{2,4})?)?[\s,]*(?:(?:in the|on|morning|afternoon|evening|night|subah|dopahar|shaam|sham|please|pls|slot|time|ko|mein|me|सुबह|दोपहर|शाम|को|में|காலை|மதியம்|மாலை)[\s,.!।]*)*$/i;
 
+// Hindi and Tamil digits become 0-9, and a pincode typed "560 038" becomes one number.
+const plainDigits = (text: string) => text
+  .replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x966))
+  .replace(/[\u0BE6-\u0BEF]/g, (d) => String(d.charCodeAt(0) - 0xBE6))
+  .replace(/(?<![\d+][\s-]?)\b([1-9]\d{2}) (\d{3})\b(?![\s-]?\d)/g, '$1$2');
+
 export function parseAddress(text: string): Pick<Understanding, 'line1' | 'landmark' | 'pincode' | 'badPincode'> {
+  text = plainDigits(text);
   const out: Pick<Understanding, 'line1' | 'landmark' | 'pincode' | 'badPincode'> = {};
   const pin = text.match(/(?<!\d)\d{6}(?!\d)/);
   if (pin) out.pincode = pin[0];
@@ -224,11 +273,12 @@ const CHATTER = new RegExp([
 export function isAddressText(text: string, field: 'line1' | 'landmark'): boolean {
   const t = text.trim();
   if (!t || t.includes('?') || CHATTER.test(t)) return false;
-  if (field === 'line1') return /\d/.test(t) || looksLikeAddress(t);
+  if (field === 'line1') return /\p{Nd}/u.test(t) || looksLikeAddress(t);
   return looksLikeAddress(t) || t.split(/\s+/).length <= 6;
 }
 
 export function parseMessage(text: string, today = todayIST()): Understanding {
+  text = plainDigits(text);
   // Order matters: safety first, then the things that change the shipment.
   if (has(text, STOP)) return { intent: 'stop' };
   const calm = text.replace(DOUBT, ' ');
@@ -251,6 +301,12 @@ export function parseMessage(text: string, today = todayIST()): Understanding {
     const nothing = ['unclear', 'no', 'yes', 'greeting', 'thanks', 'offtopic'].includes(other.intent);
     return { ...(nothing ? { intent: 'schedule' as const, slot: parseSlot(left) } : other), notDates: notDays };
   }
+  // Cut out "not online" and read what is left. With nothing left they want to pay cash: ask which day.
+  const cash = text.replace(NOT_ONLINE, ' ');
+  if (cash !== text) {
+    const other = parseMessage(cash, today);
+    return ['unclear', 'no', 'yes', 'greeting', 'thanks', 'offtopic'].includes(other.intent) ? { intent: 'schedule' } : other;
+  }
   if (has(text, DISCOUNT)) {
     // "Refund, or can I cancel?" asks two things: refuse the refund, still offer the cancel.
     const rest = text.replace(new RegExp(DISCOUNT, 'gi'), ' ');
@@ -272,6 +328,7 @@ export function parseMessage(text: string, today = todayIST()): Understanding {
     if (request.date && request.slot && !topics.includes('time')) return { intent: 'schedule', ...request, topics };
     return { intent: 'question', topics };
   }
+  if (has(text, AGAIN)) return { intent: 'schedule', date: parseDate(text, today), slot: parseSlot(text) };
   if (has(text, PREPAID)) return { intent: 'prepaid' };
   if (has(text, THANKS)) return { intent: 'thanks' };
   if (has(text, GREETING)) return { intent: 'greeting' };

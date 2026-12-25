@@ -846,3 +846,101 @@ test('changing the address or payment after booking does not forget the booked d
     }
   }
 });
+
+// ---------- Everyday wordings the rules must handle even when the AI model is down ----------
+test('every clear way of saying STOP opts out without the AI model', async () => {
+  for (const text of ['please stop', 'STOP please', 'stop it', 'stop messages', 'stop the messages', 'dont message me', 'don’t text me', "don't send messages", 'do not send me any more messages',
+    'unsubscribe me', 'msg mat bhejo', 'message mat bhejna', 'remove my number', 'do not disturb me', 'मैसेज बंद करो', 'संदेश मत भेजो', 'மெசேஜ் அனுப்பாதீங்க', 'செய்தி அனுப்பாதீர்கள்']) {
+    const { agent, ndr, writes } = setup('COD_NOT_READY');
+    const { conversation } = await agent.start('k', ndr);
+    await agent.handle(conversation.id, text);
+    assert.deepEqual(writes, [{ type: 'opt_out' }], text);
+  }
+  for (const text of ['stop the delivery', 'which bus stop', 'near bus stop', "don't send it today", 'message me tomorrow', "don't stop"])
+    assert.notEqual(parseMessage(text).intent, 'stop', text);
+});
+
+test('refusing online payment never offers online payment or a cancel', () => {
+  const today = '2026-12-22';
+  for (const text of ['not online, cash only', "I can't pay online", "don't want online payment", 'online nahi, cash dunga', 'ऑनलाइन नहीं, नकद', 'ஆன்லைன் வேண்டாம்', 'cash is ready', 'cash ready hai'])
+    assert.equal(parseMessage(text, today).intent, 'schedule', text);
+  assert.deepEqual([parseMessage('online nahi, kal shaam ko aana', today).date, parseMessage('online nahi, kal shaam ko aana', today).slot], ['2026-12-23', 'evening']);
+  for (const text of ['pay online', 'can i pay by upi', 'cash nahi hai, online pay karunga', 'no cash, I will pay online', 'ஆன்லைன்']) assert.equal(parseMessage(text, today).intent, 'prepaid', text);
+  assert.notEqual(parseMessage('cash is not ready', today).intent, 'schedule');
+});
+
+test('clock times, "dec 25" and "tonight" are understood', () => {
+  const today = '2026-12-22';
+  const cases: [string, string | undefined, string | undefined][] = [
+    ['tomorrow at 5 pm', '2026-12-23', 'evening'], ['tomorrow 10 am', '2026-12-23', 'morning'], ['tomorrow 12:30 pm', '2026-12-23', 'afternoon'], ['tomorrow before 12 pm', '2026-12-23', 'morning'],
+    ['kal 5 baje', '2026-12-23', 'evening'], ['kal 11 baje', '2026-12-23', 'morning'], ['kal subah 7 baje', '2026-12-23', 'morning'], ['कल 5 बजे', '2026-12-23', 'evening'], ['நாளை 5 மணிக்கு', '2026-12-23', 'evening'],
+    ['5 baje ke baad aana', undefined, 'evening'], ['நாளைக்கு சாயங்காலம்', '2026-12-23', 'evening'], ['tonight', '2026-12-22', 'evening'], ['aaj raat ko', '2026-12-22', 'evening'],
+    ['dec 25 morning', '2026-12-25', 'morning'], ['december 25', '2026-12-25', undefined],
+    // Outside delivery hours: ask, never guess.
+    ['tomorrow 11 pm', '2026-12-23', undefined], ['tomorrow 3 am', '2026-12-23', undefined],
+    ['send it again', undefined, undefined], ['dobara bhej do', undefined, undefined], ['next week', undefined, undefined],
+  ];
+  for (const [text, date, slot] of cases) {
+    const u = parseMessage(text, today);
+    assert.deepEqual([u.intent, u.date, u.slot], ['schedule', date, slot], text);
+  }
+});
+
+test('casual yes, no and cancel are understood without the AI model', () => {
+  for (const text of ['yes sir', 'ok sir', 'yes confirm', 'haan bhai', 'ok done', 'ok fine', 'perfect', 'go ahead', 'please confirm', 'yes it is correct', "that's right", 'yes thanks', 'bilkul', 'yess', '👍', '👍🏽', 'हाँ ठीक है', 'हाँ जी', 'சரி அனுப்புங்கள்'])
+    assert.equal(parseMessage(text).intent, 'yes', text);
+  for (const text of ['no thanks', 'no no', 'not correct', 'nahi ji', 'nahi yaar']) assert.equal(parseMessage(text).intent, 'no', text);
+  for (const text of ['return kar do', 'wapas kar do', 'not needed', 'no longer needed', 'already bought from elsewhere', 'ab zarurat nahi', 'I did not place this order', 'maine order nahi kiya', 'ज़रूरत नहीं', 'தேவையில்லை', 'I refuse'])
+    assert.equal(parseMessage(text).intent, 'rto', text);
+  for (const text of ['I did not refuse', 'no need to cancel', 'yes but change the address', 'fine, cancel it']) assert.notEqual(parseMessage(text).intent, 'yes', text);
+  assert.notEqual(parseMessage('I did not refuse').intent, 'rto');
+  for (const text of ['call me', 'please call me back', 'mujhe call karo']) assert.deepEqual(parseMessage(text).topics, ['human'], text);
+  for (const text of ['when', 'kab?']) assert.deepEqual(parseMessage(text).topics, ['time'], text);
+});
+
+test('a pincode with a space or in Hindi or Tamil digits is read, and never reaches the AI model', async () => {
+  for (const text of ['560 038', 'pincode 560 038', '५६००३८', 'पिनकोड ५६००३८', '௫௬௦௦௩௮']) assert.equal(parseMessage(text).pincode, '560038', text);
+  assert.equal(parseMessage('my number is 98765 43210').pincode, undefined);
+  assert.equal(await sentToModel(['५६००३८', '560 038']), '');
+});
+
+test('after saving an address or a payment link, the agent asks for a day until one is booked', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-22T09:00:00+05:30') });
+  for (const [reason, text] of [['ADDRESS_ISSUE', 'Flat 3, MG Road, near City Mall, pincode 560038'], ['COD_NOT_READY', 'pay online']] as const) {
+    for (const lang of LANGS) {
+      const { agent, ndr, writes, store } = setup(reason);
+      ndr.customer.preferred_language = lang;
+      const { conversation } = await agent.start('k', ndr);
+      const say = async (m: string) => (await agent.handle(conversation.id, m)).join(' | ');
+      await say(text);
+      assert.match(await say('ok'), ASK_DAY[lang]);
+      assert.equal((await store.get(conversation.id))!.state, 'resolved');
+      assert.match(await say('ok'), ASK_DAY[lang], 'a plain ok does not end it without a day');
+      await say('tomorrow evening');
+      assert.doesNotMatch(await say('ok'), ASK_DAY[lang]);
+      assert.equal(writes.length, 2);
+    }
+  }
+  // Already booked: a later address change must not ask for the day again.
+  const { agent, ndr } = setup('CUSTOMER_NOT_REACHABLE');
+  ndr.customer.preferred_language = 'en';
+  const { conversation } = await agent.start('k', ndr);
+  for (const m of ['tomorrow evening', 'yes', 'Flat 3, MG Road, near City Mall, pincode 560038']) await agent.handle(conversation.id, m);
+  assert.deepEqual(await agent.handle(conversation.id, 'yes'), ['Done. Your address is updated.']);
+});
+
+test('link checkers that send HEAD get the same status as GET, without a body', async () => {
+  const env = { OPS_PASSWORD: 'secret', ASSETS: { fetch: async () => new Response('PAGE') } } as unknown as Env;
+  const head = (path: string) => worker.fetch(new Request('http://app' + path, { method: 'HEAD' }), env, { waitUntil() {} });
+  assert.equal((await head('/')).status, 200);
+  assert.equal(await (await head('/')).text(), '');
+  assert.equal((await head('/ops')).status, 401);
+  assert.equal((await head('/nope')).status, 404);
+});
+
+test('an address in English letters does not change the language of the chat', () => {
+  for (const lang of LANGS) assert.equal(detectLang('Flat 3, MG Road, near City Mall, pincode 560038', lang), lang);
+  assert.equal(detectLang('The address is wrong. It is Flat 302, MG Road, pincode 560038', 'hi'), 'en');
+  for (const text of ['12, Main Road, near the temple, 560038', 'Flat 4, 5th Main, near the park, 560038']) assert.equal(detectLang(text, 'en'), 'en', text);
+  assert.equal(detectLang('main kal ghar pe hoon', 'en'), 'hinglish');
+});
