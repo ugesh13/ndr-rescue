@@ -64,7 +64,9 @@ export class TmsClient {
         lastError = failure;
       } catch (e) {
         if (e instanceof TmsError) throw e;
-        lastError = e;            // network error or timeout: the write may or may not have happened
+        // Network error or timeout: the write may or may not have happened. Named as a TMS
+        // problem, so callers can tell it from a problem of our own.
+        lastError = new TmsError(0, 'NO_ANSWER', `TMS did not answer: ${String(e)}`);
       }
       log('tms.retry', { method, path, attempt, error: String(lastError) });
       if (attempt < this.opts.maxAttempts) await sleep(wait);

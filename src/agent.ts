@@ -46,24 +46,44 @@ export class Agent {
         const first = existing.messages.find((m) => m.from === 'agent');
         return { conversation: existing, messages: first && !existing.customerReplied ? [first.text] : [] };
       }
-      const shipment = await this.tmsFor(apiKey, true).getShipment(ndr.awb);
-      const c: Conversation = {
-        id: randomUUID(), apiKey, ndr, testRun, lang: brandLang(ndr.brand, firstLanguage(ndr)), state: 'open',
-        partial: {}, unclearCount: 0, takeover: false, reminded: false, customerReplied: false,
-        messages: [], timeline: [{ at: ndr.attempted_at, type: 'delivery_failed', detail: ndr.reason_code }],
-        createdAt: now(), lastActivityAt: now(),
-      };
-      const out: string[] = [];
-      if (shipment.opted_out || (!testRun && await this.store.isOptedOut(apiKey, ndr.customer.phone))) {
-        c.state = 'opted_out';
-        this.event(c, 'not_contacted', 'customer opted out');
-      } else {
-        this.reply(c, opening(ndr, c.lang, brandConfig(ndr.brand).tone), out);
-        this.event(c, 'contacted', c.lang);
-      }
-      await this.store.save(c);
-      return { conversation: c, messages: out };
+      return this.begin(apiKey, ndr, testRun, await this.mayNotContact(apiKey, ndr, testRun));
     });
+  }
+
+  // For test chats: a brand-new conversation or nothing. start() hands back the existing chat of
+  // an AWB, which here could be another visitor's. The check runs inside the same lock as
+  // start(), so two clicks at once cannot both get this delivery.
+  startNew(apiKey: string, ndr: Ndr): Promise<Conversation | undefined> {
+    return this.store.lock(`start:${apiKey}:${ndr.awb}`, async () => {
+      if (await this.store.findByAwb(apiKey, ndr.awb)) return undefined;
+      if (await this.mayNotContact(apiKey, ndr, false)) return undefined;
+      return (await this.begin(apiKey, ndr, false, false)).conversation;
+    });
+  }
+
+  private async mayNotContact(apiKey: string, ndr: Ndr, testRun: boolean): Promise<boolean> {
+    const shipment = await this.tmsFor(apiKey, true).getShipment(ndr.awb);
+    return shipment.opted_out || (!testRun && await this.store.isOptedOut(apiKey, ndr.customer.phone));
+  }
+
+  // Creates and saves the conversation. Only call it while holding the start lock.
+  private async begin(apiKey: string, ndr: Ndr, testRun: boolean, optedOut: boolean): Promise<{ conversation: Conversation; messages: string[] }> {
+    const c: Conversation = {
+      id: randomUUID(), apiKey, ndr, testRun, lang: brandLang(ndr.brand, firstLanguage(ndr)), state: 'open',
+      partial: {}, unclearCount: 0, takeover: false, reminded: false, customerReplied: false,
+      messages: [], timeline: [{ at: ndr.attempted_at, type: 'delivery_failed', detail: ndr.reason_code }],
+      createdAt: now(), lastActivityAt: now(),
+    };
+    const out: string[] = [];
+    if (optedOut) {
+      c.state = 'opted_out';
+      this.event(c, 'not_contacted', 'customer opted out');
+    } else {
+      this.reply(c, opening(ndr, c.lang, brandConfig(ndr.brand).tone), out);
+      this.event(c, 'contacted', c.lang);
+    }
+    await this.store.save(c);
+    return { conversation: c, messages: out };
   }
 
   // One customer message in, the agent's replies out. Returns after any TMS write has finished.
@@ -328,7 +348,7 @@ export class Agent {
       // A saved address or payment link does not book a delivery, so ask for the day now.
       this.reply(c, `${doneText(action, c.lang)} ${this.afterStatus(c)}`.trim(), out);
     } catch (e) {
-      // Keep the pending action so ops (or the retry job) can see what the customer asked for.
+      // Nothing retries this later. Keep the pending action so ops can see what to book by hand.
       this.event(c, 'tms_write_failed', e instanceof TmsError ? `${action.type}: ${e.code}` : action.type);
       this.handOff(c, `TMS write failed: ${action.type}`);
       this.reply(c, say('writeFailed', c.lang), out);

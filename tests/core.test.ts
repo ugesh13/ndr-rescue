@@ -954,3 +954,150 @@ test('a list of Tamil dates does not end the sentence with two dots', async (t) 
   assert.match(reply, /எந்த நாளில்/);
   assert.doesNotMatch(reply, /\.\./);
 });
+
+// ---------- Test chats while the sandbox cannot create a new delivery ----------
+// The real server against a made-up TMS and a small stand-in for the database, locks included.
+function demoWorld(t: any, open: Partial<Ndr & { lang: string }>[], create: () => Response | Promise<Response> = () => json(500, { error: { code: 'INTERNAL' } })) {
+  const ndrs = open.map((o, i) => {
+    const base = setup(o.reason_code ?? 'CUSTOMER_NOT_REACHABLE').ndr;
+    return { ...base, ndr_id: 'N' + i, awb: o.awb ?? 'A' + i, customer: { name: 'Real Person', phone: '98765' + String(i).padStart(5, '0'), preferred_language: (o.lang ?? 'en') as Ndr['customer']['preferred_language'] } };
+  });
+  const w = {
+    chats: [] as any[], optedOut: new Set<string>(), listReads: [] as number[], tmsCalls: 0, slots: 0, logs: [] as string[], listStatus: 200, dbDown: false,
+    env: { SUPABASE_URL: 'http://db', SUPABASE_SECRET_KEY: 'k', TMS_BASE_URL: 'http://tms', TMS_API_KEY: 'k', OPS_PASSWORD: 'secret' } as unknown as Env,
+    click: (reason_code = 'CUSTOMER_NOT_REACHABLE') => worker.fetch(new Request('http://app/api/demo', { method: 'POST', body: JSON.stringify({ reason_code }) }), w.env, { waitUntil() {} }),
+    ops: (reason_code: string, language: string) => worker.fetch(new Request('http://app/api/ops/demo', {
+      method: 'POST', body: JSON.stringify({ reason_code, language }), headers: { authorization: 'Basic ' + Buffer.from('ops:secret').toString('base64') },
+    }), w.env, { waitUntil() {} }),
+  };
+  const locks = new Set<string>();
+  t.mock.method(console, 'log', (line: string) => { w.logs.push(String(line)); });
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const url = new URL(input);
+    const sent = init?.body ? JSON.parse(String(init.body)) : undefined;
+    await new Promise((r) => setTimeout(r, 1));     // lets two requests really overlap
+    if (url.host === 'db') {
+      if (url.pathname.endsWith('take_tms_slot')) { if (sent.p_tenant !== 'public-demo') w.slots++; return json(200, 0); }
+      if (url.pathname.endsWith('try_lock')) { const free = !locks.has(sent.p_key); locks.add(sent.p_key); return json(200, free); }
+      if (url.pathname.endsWith('/locks')) { locks.delete(url.searchParams.get('key')!.slice(3)); return json(200, []); }
+      if (url.pathname.endsWith('/opt_outs')) return json(200, []);
+      if (w.dbDown) return json(500, { message: 'db down' });
+      if (init!.method === 'POST') { w.chats.push(sent); return json(201, []); }
+      const awb = url.searchParams.get('awb')!;
+      const wanted = awb.startsWith('in.') ? awb.slice(4, -1).split(',').map((a) => a.replaceAll('"', '')) : [awb.slice(3)];
+      return json(200, w.chats.filter((c) => wanted.includes(c.awb)));
+    }
+    w.tmsCalls++;
+    if (url.pathname === '/v1/sandbox/ndr') return create();
+    if (url.pathname === '/v1/ndr') {
+      const page = Number(url.searchParams.get('page'));
+      w.listReads.push(page);
+      return json(w.listStatus, { data: ndrs.slice((page - 1) * 50, page * 50), total: ndrs.length, per_page: 50, next_page: null });
+    }
+    const awb = url.pathname.split('/')[3];
+    return json(200, { ...shipment, awb, opted_out: w.optedOut.has(awb) });
+  });
+  return w;
+}
+const chatOf = (w: ReturnType<typeof demoWorld>, id: string) => w.chats.find((c) => c.id === id).data;
+
+test('a test chat opens on an unused delivery when the sandbox answers 500, times out or cannot be reached', async (t) => {
+  const failures: Record<string, () => Response | Promise<Response>> = {
+    'HTTP 500': () => json(500, { error: { code: 'INTERNAL' } }),
+    timeout: () => Promise.reject(new DOMException('timed out', 'TimeoutError')),
+    network: () => Promise.reject(new TypeError('fetch failed')),
+    'not an NDR': () => json(200, { ok: true }),
+  };
+  for (const [name, create] of Object.entries(failures)) {
+    const w = demoWorld(t, [{ reason_code: 'ADDRESS_ISSUE' }, { reason_code: 'COD_NOT_READY', lang: 'hi' }, { reason_code: 'COD_NOT_READY' }], create);
+    const res = await w.click('COD_NOT_READY');
+    assert.equal(res.status, 200, name);
+    const c = chatOf(w, ((await res.json()) as { id: string }).id);
+    assert.equal(c.ndr.awb, 'A2', `${name}: the asked reason and language come first`);
+    assert.equal(c.ndr.customer.name, 'Demo Customer');
+    assert.match(c.ndr.customer.phone, /^90000\d{5}$/);
+    assert.match(c.messages[0].text, /^Hi Demo, /);
+    assert.doesNotMatch(JSON.stringify(c), /Real Person|98765/, 'nothing of the real customer is kept');
+    assert.ok(w.logs.some((l) => l.includes('demo.create_failed')) && w.logs.some((l) => l.includes('demo.fallback_used')), 'both are logged');
+    assert.equal(w.slots, w.tmsCalls, 'every TMS request went through the shared rate limit');
+    t.mock.restoreAll();
+  }
+});
+
+test('the fallback is not used while the sandbox works', async (t) => {
+  const w = demoWorld(t, [{}], () => json(200, { ...setup('COD_NOT_READY').ndr, awb: 'NEW' }));
+  assert.equal(chatOf(w, ((await (await w.click()).json()) as { id: string }).id).ndr.awb, 'NEW');
+  assert.deepEqual(w.listReads, []);
+});
+
+test('a delivery that already has a chat, or whose shipment opted out, is never given to a visitor', async (t) => {
+  const w = demoWorld(t, [{}, {}, {}]);
+  const first = ((await (await w.click()).json()) as { id: string }).id;
+  const taken = chatOf(w, first).ndr.awb;
+  const [out, free] = ['A0', 'A1', 'A2'].filter((a) => a !== taken);
+  w.optedOut.add(out);
+  const second = ((await (await w.click()).json()) as { id: string }).id;
+  assert.notEqual(second, first);
+  assert.equal(chatOf(w, second).ndr.awb, free);
+  assert.equal(w.chats.length, 2, 'nothing is saved about the opted-out shipment');
+
+  // The same rule when the sandbox itself hands out a delivery that has a chat.
+  const { agent, ndr } = setup('CUSTOMER_NOT_REACHABLE');
+  await agent.start('k', ndr);
+  assert.equal(await agent.startNew('k', { ...ndr, ndr_id: 'N2' }), undefined);
+});
+
+test('two clicks at the same moment never share a chat', async (t) => {
+  const w = demoWorld(t, [{}, {}]);
+  const both = await Promise.all([w.click(), w.click()]);
+  assert.deepEqual(both.map((r) => r.status), [200, 200]);
+  const ids = await Promise.all(both.map(async (r) => ((await r.json()) as { id: string }).id));
+  assert.notEqual(ids[0], ids[1]);
+  assert.equal(new Set(w.chats.map((c) => c.awb)).size, 2);
+  t.mock.restoreAll();
+
+  // Only one left: one visitor gets it, the other is told, and nobody is let into the first one's chat.
+  const one = demoWorld(t, [{}]);
+  assert.deepEqual((await Promise.all([one.click(), one.click()])).map((r) => r.status).sort(), [200, 503]);
+  assert.equal(one.chats.length, 1);
+});
+
+test('with no unused delivery left, or the list down too, the visitor is told the test system is down', async (t) => {
+  const w = demoWorld(t, [{}]);
+  assert.equal((await w.click()).status, 200);
+  const res = await w.click();
+  assert.equal(res.status, 503);
+  assert.match(((await res.json()) as { error: string }).error, /test system is down/);
+  assert.ok(w.logs.some((l) => l.includes('demo.none_left')));
+
+  w.listStatus = 403;
+  assert.equal((await w.click()).status, 503);
+  assert.ok(w.logs.some((l) => l.includes('demo.fallback_failed')));
+  // Our own database failing is not blamed on the test system.
+  w.listStatus = 200; w.dbDown = true;
+  assert.equal((await w.click()).status, 500);
+});
+
+test('the fallback reads at most three pages of a long list, and stops at a good match', async (t) => {
+  const w = demoWorld(t, Array.from({ length: 2070 }, () => ({ reason_code: 'ADDRESS_ISSUE' as const, lang: 'hi' })));
+  assert.equal((await w.click('COD_NOT_READY')).status, 200, 'another reason is better than no chat');
+  assert.equal(w.listReads.length, 3);
+  assert.equal(new Set(w.listReads).size, 3);
+  assert.ok(w.listReads.every((p) => p >= 1 && p <= 42));
+  w.listReads.length = 0;
+  assert.equal((await w.ops('ADDRESS_ISSUE', 'hi')).status, 200);
+  assert.deepEqual(w.listReads, [1]);
+});
+
+test('the console "Create test NDR" uses the same fallback, in the asked language', async (t) => {
+  const w = demoWorld(t, [{ reason_code: 'ADDRESS_ISSUE' }, { reason_code: 'CUSTOMER_REFUSED', lang: 'hi' }]);
+  const res = await w.ops('ADDRESS_ISSUE', 'ta');
+  assert.equal(res.status, 200);
+  const c = (await res.json()) as any;
+  assert.equal(c.ndr.awb, 'A0');
+  assert.equal(c.lang, 'ta');
+  assert.match(c.messages[0].text, /[\u0B80-\u0BFF]/);
+  assert.equal(c.apiKey, undefined, 'the TMS key is never sent to the browser');
+  assert.equal((await w.ops('COD_NOT_READY', 'en')).status, 200);
+  assert.equal((await w.ops('COD_NOT_READY', 'en')).status, 503);
+});

@@ -18,6 +18,8 @@ export interface Store {
   save(c: Conversation): Promise<void>;
   get(id: string): Promise<Conversation | undefined>;
   findByAwb(apiKey: string, awb: string): Promise<Conversation | undefined>;
+  // Which of these AWBs already have a conversation. One database call for a whole page.
+  contacted(apiKey: string, awbs: string[]): Promise<Set<string>>;
   recent(limit?: number): Promise<Conversation[]>;
   waitingForReply(olderThan: string, limit: number): Promise<Conversation[]>;
   // Every real customer chat, for the console numbers. Test-hook runs are left out.
@@ -39,6 +41,9 @@ export class MemoryStore implements Store {
   async save(c: Conversation) { this.rows.set(c.id, JSON.stringify(c)); }
   async get(id: string) { const r = this.rows.get(id); return r ? (JSON.parse(r) as Conversation) : undefined; }
   async findByAwb(apiKey: string, awb: string) { return this.list().find((c) => c.apiKey === apiKey && c.ndr.awb === awb); }
+  async contacted(apiKey: string, awbs: string[]) {
+    return new Set(this.list().filter((c) => c.apiKey === apiKey && awbs.includes(c.ndr.awb)).map((c) => c.ndr.awb));
+  }
   async recent(limit = 200) { return this.list().slice(0, limit); }
   async real() { return this.list().filter((c) => !c.testRun); }
   async waitingForReply(olderThan: string, limit: number) {
@@ -92,6 +97,12 @@ export class SupabaseStore implements Store {
   }
   async findByAwb(apiKey: string, awb: string) {
     return (await this.select(`tenant=eq.${tenantOf(apiKey)}&awb=eq.${encodeURIComponent(awb)}&order=created_at.desc&limit=1`))[0];
+  }
+  async contacted(apiKey: string, awbs: string[]) {
+    if (!awbs.length) return new Set<string>();
+    const list = awbs.map((a) => encodeURIComponent(`"${a}"`)).join(',');
+    const rows = await this.call<{ awb: string }[]>('GET', `conversations?select=awb&tenant=eq.${tenantOf(apiKey)}&awb=in.(${list})`);
+    return new Set(rows.map((r) => r.awb));
   }
   recent(limit = 200) { return this.select(`order=updated_at.desc&limit=${limit}`); }
   async real() {

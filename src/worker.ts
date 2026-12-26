@@ -1,13 +1,14 @@
 // The server, running on Cloudflare Workers: eval hooks, chat API, ops API, webhook, pages
 // and a timer (cron) that sends reminders and polls the TMS.
-import { randomInt, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
 import { TmsClient, TmsError } from './tms.ts';
 import { SupabaseStore } from './store.ts';
 import { Agent } from './agent.ts';
 import { metrics } from './metrics.ts';
 import { pollNewNdrs } from './poll.ts';
+import { asDemo, startFromOpenList } from './demo.ts';
 import { log, maskPhone } from './mask.ts';
-import type { Conversation, Ndr } from './types.ts';
+import type { Conversation, Lang, Ndr, Reason } from './types.ts';
 
 export interface Env {
   ASSETS: { fetch(req: Request): Promise<Response> };
@@ -50,7 +51,9 @@ const json = (data: unknown, status = 200) => Response.json(data, { status });
 const texts = (messages: string[]) => ({ messages: messages.map((text) => ({ text })) });
 
 // The reasons the landing page may ask for. Anything else becomes the first one.
-const DEMO_REASONS = ['CUSTOMER_NOT_REACHABLE', 'ADDRESS_ISSUE', 'FUTURE_DELIVERY_REQUESTED', 'CUSTOMER_REFUSED', 'COD_NOT_READY'];
+const DEMO_REASONS: Reason[] = ['CUSTOMER_NOT_REACHABLE', 'ADDRESS_ISSUE', 'FUTURE_DELIVERY_REQUESTED', 'CUSTOMER_REFUSED', 'COD_NOT_READY'];
+const DEMO_LANGS: Lang[] = ['en', 'hi', 'hinglish', 'ta'];
+const DEMO_DOWN = 'The test system is down right now, so a test chat could not be started';
 
 // What someone without the password sees at /ops after closing the browser's password box.
 // The lock is unchanged: this page holds nothing from the console.
@@ -83,19 +86,40 @@ async function startByAwb({ tmsFor, agent }: App, apiKey: string, awb: string, o
   return agent.start(apiKey, ndr, options);
 }
 
-// A made-up failed delivery in the sandbox, and a chat about it.
-async function startDemo(env: Env, { agent }: App, key: string, reason_code: unknown, language: unknown) {
-  const r = await fetch(`${env.TMS_BASE_URL}/v1/sandbox/ndr`, {
-    method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ reason_code, language, customer_name: 'Demo Customer' }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!r.ok) throw new HttpError(502, 'TMS could not create a demo NDR, try again');
-  const ndr = (await r.json()) as Ndr;
-  // The sandbox gives every test NDR the same phone number, so one STOP would silence all
-  // later demos. Give each demo customer a made-up number of their own.
-  ndr.customer.phone = '90000' + String(randomInt(100_000)).padStart(5, '0');
-  return (await agent.start(key, ndr)).conversation;
+// Asks the sandbox for a made-up failed delivery. Undefined (and a log line) if it gives none.
+async function createSandboxNdr(env: Env, key: string, reason_code: unknown, language: unknown): Promise<Ndr | undefined> {
+  try {
+    const r = await fetch(`${env.TMS_BASE_URL}/v1/sandbox/ndr`, {
+      method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ reason_code, language, customer_name: 'Demo Customer' }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    const ndr = (await r.json()) as Ndr;
+    if (!ndr?.awb || !ndr.customer) throw new Error('the answer was not an NDR');
+    return ndr;
+  } catch (e) {
+    log('demo.create_failed', { error: String(e) });
+    return undefined;
+  }
+}
+
+// A new test chat: about a new sandbox delivery if possible, otherwise about an unused open one.
+async function startDemo(env: Env, a: App, key: string, reason_code: unknown, language: unknown): Promise<Conversation> {
+  const lang = DEMO_LANGS.find((l) => l === language);
+  await a.store.tmsSlot(key, true);   // creating the test delivery is a TMS request too
+  const created = await createSandboxNdr(env, key, reason_code, language);
+  let chat: Conversation | undefined;
+  try {
+    chat = created && await a.agent.startNew(key, asDemo(created));
+    chat ??= await startFromOpenList(a, key, { reason: DEMO_REASONS.find((r) => r === reason_code), lang });
+  } catch (e) {
+    // Only the TMS being down gets this message. A database error is ours and stays a 500.
+    if (!(e instanceof TmsError)) throw e;
+    log('demo.fallback_failed', { status: e.status, error: String(e) });
+  }
+  if (!chat) throw new HttpError(503, DEMO_DOWN);
+  return chat;
 }
 
 // The console's "pull" button: contacts NDRs on one page of the open list that have no
@@ -165,7 +189,6 @@ async function route(req: Request, env: Env, ctx: Ctx): Promise<Response> {
     const key = requireKey(env);
     const a = app(env);
     if (!(await a.store.publicDemoSlot())) throw new HttpError(429, 'Too many test chats just now');
-    await a.store.tmsSlot(key, true);   // creating the test delivery is a TMS request too
     const asked = (await body(req).catch(() => ({} as Record<string, unknown>))).reason_code;
     const reason = DEMO_REASONS.find((r) => r === asked) ?? DEMO_REASONS[0];
     return json({ id: (await startDemo(env, a, key, reason, 'en')).id });

@@ -286,15 +286,17 @@ $$('[data-chat]').forEach((button) => button.addEventListener('click', async () 
   all.forEach((b) => { b.disabled = true; });
   note.textContent = 'Creating a failed delivery in the test system. This takes a few seconds.';
   note.scrollIntoView({ block: 'nearest' });      // on a phone the note can be below the screen
-  let busy = false;
+  let status = 0;
   try {
     const r = await fetch('/api/demo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason_code: button.dataset.chat }) });
-    busy = r.status === 429;
+    status = r.status;
     if (!r.ok) throw new Error();
     location.href = '/chat?id=' + (await r.json()).id;
   } catch {
-    note.textContent = busy
+    note.textContent = status === 429
       ? 'Many test chats were just started. Please try again in a minute.'
+      : status === 503
+      ? 'The courier test system is down right now, so a test chat cannot start. Please try again later.'
       : "The test system didn't answer. Please try again.";
   }
   all.forEach((b) => { b.disabled = false; });
