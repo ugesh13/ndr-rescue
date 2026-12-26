@@ -1,6 +1,6 @@
 # Dellivery NDR Rescue
 
-Live app: https://ndr-rescue.ugesh-official13.workers.dev
+Live app: <https://ndr-rescue.ugesh-official13.workers.dev>
 
 An automated Non-Delivery Report (NDR) rescue agent for cash-on-delivery (COD) orders. When a delivery fails, it contacts the customer in chat, resolves the issue in English, Hindi, Hinglish, or Tamil, and writes the confirmed action back to the Transport Management System (TMS).
 
@@ -38,11 +38,73 @@ public/ops.html <- src/worker.ts <- src/store.ts (Supabase)
 | `src/tms.ts` | Rate limiting, retries, pagination, and idempotent TMS writes |
 | `src/store.ts` | Supabase persistence, locks, and shared rate limit state |
 | `src/poll.ts` | Fallback polling when webhooks miss events |
+| `src/demo.ts` | Test chats on an unused delivery when the sandbox cannot create one |
 | `src/config.ts` | Per-brand configuration and language fallback logic |
 | `src/dates.ts` | Allowed reattempt dates and slot availability |
 | `src/metrics.ts` | Rescue metrics calculations for the ops console |
 | `supabase/schema.sql` | Database tables, conversation lock, and shared rate limit |
 | `config/brands.json` | Per-brand overrides for signature, actions, tone, and languages |
+
+## Test logins
+
+| Page | Login |
+| --- | --- |
+| Landing page `/` and the customer chat | None. Press "Start a test chat" |
+| Ops console `/ops` | User `ops`. Password: ask me |
+| Graders' endpoints `/api/eval/...` | No login. Send your own TMS sandbox key as `tms_api_key` |
+
+## Feature status
+
+Checked on 26 Dec 2026.
+
+> **Sandbox change on 26 Dec:** the pilot pack's README gives one TMS address (`d2fx6o52qv8n2b.cloudfront.net`) and the problem statement gives another (`em6eedf3kv.ap-south-1.awsapprunner.com`). We used the first until 26 Dec. Since then it answers HTTP 500 to every write we send (book, create a test delivery, create a new key), though reading still works. Keys made at one address do not work at the other. We now use the address in the problem statement, where writes work.
+>
+> If the TMS cannot save a change, the customer sees "I have noted your request, but our system is slow right now. Our team will confirm it." and the chat goes to the ops desk.
+
+### Working
+
+| Feature | How we know |
+| --- | --- |
+| First message for all five failure reasons, in four languages | Live chats and unit tests |
+| New delivery slot, corrected address, switch to prepaid, confirmed return (RTO), STOP | Each was saved in the new sandbox on 26 Dec, by this code running on a local copy |
+| Asks before every write; no double booking on a retry | Unit tests |
+| One reminder, then the ops desk | Seen in the live database |
+| Phone numbers and addresses kept away from the AI model | Unit tests |
+| Finding new failed deliveries by polling | Seen in the live database |
+| Graders' endpoints | Paths and field names match the problem statement; called on the live site |
+| Pincode check, and replies in Hindi and Tamil script (bonus) | Live chats and unit tests |
+
+### Partly working
+
+| Feature | What is missing |
+| --- | --- |
+| Failed writes | Not retried later. The ops desk books by hand |
+| TMS webhook | Built, but never seen receiving a real event |
+| "Create test NDR" in the ops console | The current version was tested on a local copy, not on the live console |
+| AI help for unclear messages | Works, but rarely used: 1 of the 43 saved chats |
+| Cost per rescue | Counts AI cost only. WhatsApp message prices are not included |
+| Contact within 30 minutes | Fine for a small pilot. By polling alone we start about 60 chats an hour |
+
+### Not built
+
+- A real WhatsApp number (the chat page stands in for it) and voice calls (bonus)
+- Automatic retry of failed writes
+- Automatic deletion of old customer data
+- Separate logins for each ops person
+- Discounts, refunds and taking payments: left out on purpose, as the brief asks
+
+## AI usage log
+
+AI wrote most of this code. I chose what to build, gave the instructions and approved the changes.
+
+| Where | Tool | What for | Proof |
+| --- | --- | --- | --- |
+| Writing code, tests and docs | Claude Code: Claude Sonnet 5.6 and Claude Opus 5.6 | Most of the code, tests, bug fixes and documents, including this README | `Co-Authored-By` lines in the Git history |
+| Inside the app | Gemini (`gemini-3.5-flash-lite`) | Picks a label for messages the rules cannot read. It does not write replies | `src/llm.ts` |
+| Early landing page | Claude Code | A short courier film. Removed the same day; not on the site now | Commits `9c18daf` and `04afa54` |
+| Outside the code | Claude, ChatGPT and Gemini chats | Used during the project | None in this repository |
+
+What the AI got wrong and how it was caught: the first version of the "where is my parcel?" fix would have told a customer with a booked day that nothing was booked. Reading the change again caught it before it went live, and a test now covers it.
 
 ## Setup and deployment
 
@@ -113,6 +175,7 @@ npm run eval
 
 ## Further documentation
 
+- `ARCHITECTURE.md`: diagrams, data model, and trade-offs
 - `docs/discovery.md`: pilot data, scope, metrics, decisions, and risks
 - `docs/chat-page.md`: customer chat page details
 - `docs/landing-page.md`: landing page details
