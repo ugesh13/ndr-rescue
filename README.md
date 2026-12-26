@@ -66,11 +66,13 @@ Checked on 26 Dec 2026.
 | Feature | How we know |
 | --- | --- |
 | First message for all five failure reasons, in four languages | Live chats and unit tests |
-| New delivery slot, corrected address, switch to prepaid, confirmed return (RTO), STOP | Each was saved in the new sandbox on 26 Dec, by this code running on a local copy |
+| New delivery slot, corrected address, switch to prepaid, confirmed return (RTO), STOP | Each was saved in the sandbox by the live site on 26 Dec, then read back from the TMS |
 | Asks before every write; no double booking on a retry | Unit tests |
 | One reminder, then the ops desk | Seen in the live database |
 | Phone numbers and addresses kept away from the AI model | Unit tests |
 | Finding new failed deliveries by polling | Seen in the live database |
+| Ops console: create a test NDR, take over, send a message, hand back | Tried by hand on the live site on 26 Dec |
+| Booking a delivery from a phone | Tried by hand on the live site on 26 Dec |
 | Graders' endpoints | Paths and field names match the problem statement; called on the live site |
 | Pincode check, and replies in Hindi and Tamil script (bonus) | Live chats and unit tests |
 
@@ -80,7 +82,6 @@ Checked on 26 Dec 2026.
 | --- | --- |
 | Failed writes | Not retried later. The ops desk books by hand |
 | TMS webhook | Built, but never seen receiving a real event |
-| "Create test NDR" in the ops console | The current version was tested on a local copy, not on the live console |
 | AI help for unclear messages | Works, but rarely used: 1 of the 43 saved chats |
 | Cost per rescue | Counts AI cost only. WhatsApp message prices are not included |
 | Contact within 30 minutes | Fine for a small pilot. By polling alone we start about 60 chats an hour |
